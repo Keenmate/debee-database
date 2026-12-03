@@ -1,0 +1,11 @@
+{
+  "description": "execSql with inline SQL and with a SQL file, both against DBDESTDB.",
+  "steps": [
+    { "operations": ["recreateDatabase"] },
+    { "operations": ["execSql"], "sql": "select probe.log('inline')" },
+    { "operations": ["execSql"], "sql_file": "script.sql" }
+  ],
+  "checks": [
+    { "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "inline,file" }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Reporting suite",
+  "description": "Second of three tests fails; 1.2.0 keeps running so the third one still counts.",
+  "always_cleanup": true,
+  "isolation": "transaction"
+}

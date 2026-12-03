@@ -1,0 +1,21 @@
+{
+  "description": "Migration range: CLI start/end, fallback to DBUPDATESTARTNUMBER / DBUPDATEENDNUMBER, CLI wins over env.",
+  "steps": [
+    { "operations": ["recreateDatabase"] },
+    {
+      "name": "CLI range 3..3",
+      "operations": ["updateDatabase"], "start": 3, "end": 3,
+      "checks": [{ "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "003" }]
+    },
+    {
+      "name": "no CLI range -> env 2..4",
+      "operations": ["updateDatabase"],
+      "checks": [{ "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "003,002,003,004" }]
+    },
+    {
+      "name": "CLI range 4..5 overrides env",
+      "operations": ["updateDatabase"], "start": 4, "end": 5,
+      "checks": [{ "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "003,002,003,004,004,005" }]
+    }
+  ]
+}

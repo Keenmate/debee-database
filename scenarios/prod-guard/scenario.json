@@ -1,0 +1,35 @@
+{
+  "description": "DBPRODENVIRONMENT=true: without -y the typed confirmation is required (stdin is empty, so it aborts); -y bypasses it.",
+  "steps": [
+    {
+      "operations": [
+        "recreateDatabase"
+      ]
+    },
+    {
+      "name": "no -y aborts",
+      "operations": [
+        "execSql"
+      ],
+      "sql": "select probe.log('without_yes')",
+      "yes": false,
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "abort"
+      ]
+    },
+    {
+      "name": "-y runs",
+      "operations": [
+        "execSql"
+      ],
+      "sql": "select probe.log('with_yes')"
+    }
+  ],
+  "checks": [
+    {
+      "sql": "select string_agg(step, ',' order by id) from probe.run_log",
+      "expect": "with_yes"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "description": "A migration with an SQL error fails updateDatabase and stops later migrations.",
+  "steps": [
+    {
+      "operations": [
+        "recreateDatabase"
+      ]
+    },
+    {
+      "operations": [
+        "updateDatabase"
+      ],
+      "expect_exit": "nonzero"
+    }
+  ],
+  "checks": [
+    {
+      "name": "nothing after the broken statement ran",
+      "sql": "select string_agg(step, ',' order by id) from probe.run_log",
+      "expect": "001"
+    }
+  ]
+}

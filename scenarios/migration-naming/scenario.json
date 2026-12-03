@@ -1,0 +1,25 @@
+{
+  "description": "updateDatabase runs only NNN_*.sql files, 000 and 999 included, in numeric order.",
+  "steps": [
+    {
+      "operations": [
+        "recreateDatabase"
+      ]
+    },
+    {
+      "operations": [
+        "updateDatabase"
+      ],
+      "expect_no_output": [
+        "File: 002_notes.md is within"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "name": "only valid migrations ran, in order",
+      "sql": "select string_agg(step, ',' order by id) from probe.run_log",
+      "expect": "000,001,999"
+    }
+  ]
+}

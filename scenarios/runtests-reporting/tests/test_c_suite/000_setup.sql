@@ -1,0 +1,1 @@
+DO $$ BEGIN RAISE NOTICE 'SETUP: done'; END $$;

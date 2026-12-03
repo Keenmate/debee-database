@@ -1,0 +1,6 @@
+{
+  "name": "Items",
+  "description": "public.add_item and the generated code column, in a rolled-back transaction.",
+  "always_cleanup": true,
+  "isolation": "transaction"
+}

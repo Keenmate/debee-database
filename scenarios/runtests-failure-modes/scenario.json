@@ -1,0 +1,33 @@
+{
+  "description": "Setup failure stops a transaction suite and counts as an error; continue_on_failure false stops at the first failure; isolation none continues by default; cleanup still runs.",
+  "since": "1.2.0",
+  "steps": [
+    {
+      "operations": [
+        "recreateDatabase"
+      ]
+    },
+    {
+      "operations": [
+        "runTests"
+      ],
+      "expect_exit": "nonzero",
+      "expect_summary": {
+        "PASSED": 1,
+        "FAILED": 2,
+        "ERRORS": 1
+      },
+      "expect_output": [
+        "SETUP FAILED",
+        "Suites: 0 passed, 3 failed"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "name": "cleanup ran after the failed setup",
+      "sql": "select string_agg(step, ',' order by id) from probe.run_log",
+      "expect": "cleanup"
+    }
+  ]
+}

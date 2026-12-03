@@ -1,0 +1,34 @@
+{
+  "description": "tests.json defaults (isolation, search_path, shared setup) for suites and flat files; inherit_setup false; helpers false; unknown keys warn.",
+  "since": "1.2.0",
+  "steps": [
+    {
+      "operations": [
+        "recreateDatabase",
+        "updateDatabase"
+      ]
+    },
+    {
+      "operations": [
+        "runTests"
+      ],
+      "expect_summary": {
+        "PASSED": 4,
+        "FAILED": 0
+      },
+      "expect_output": [
+        "Unknown key(s)"
+      ],
+      "expect_no_output": [
+        "ERRORS:"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "name": "transaction suite rolled back, none suite committed",
+      "sql": "select string_agg(note, ',' order by note) from debee_app.thing",
+      "expect": "none"
+    }
+  ]
+}

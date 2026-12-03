@@ -1,0 +1,9 @@
+{
+  "description": "fullService order: recreate, pre-update scripts (';'-separated, missing file only warns), migrations, post-update scripts.",
+  "steps": [
+    { "operations": ["fullService"], "expect_output": ["missing.sql"] }
+  ],
+  "checks": [
+    { "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "pre_a,pre_b,001,post_a" }
+  ]
+}

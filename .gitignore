@@ -1,0 +1,9 @@
+.idea
+.claude
+__pycache__
+
+# local per-developer connection override (base debee.env is tracked)
+.debee.env
+
+# prepareVersionTable output
+db-objects.*

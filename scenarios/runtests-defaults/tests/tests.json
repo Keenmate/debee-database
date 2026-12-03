@@ -1,0 +1,15 @@
+{
+  "defaults": {
+    "isolation": "transaction",
+    "search_path": "debee_app, public",
+    "setup": [
+      "shared/fixtures.sql"
+    ]
+  },
+  "order": [
+    "test_flat_defaults.sql",
+    "test_inherit",
+    "test_no_inherit",
+    "test_helpers_off"
+  ]
+}

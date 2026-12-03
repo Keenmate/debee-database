@@ -1,0 +1,11 @@
+{
+  "description": "Smoke: this project itself. fullService builds it, runTests is green.",
+  "steps": [
+    { "operations": ["fullService"] },
+    { "operations": ["runTests"], "expect_summary": { "PASSED": 3, "FAILED": 0 } }
+  ],
+  "checks": [
+    { "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "pre,001,002,003,post" },
+    { "sql": "select count(*) from public.item", "expect": "0" }
+  ]
+}

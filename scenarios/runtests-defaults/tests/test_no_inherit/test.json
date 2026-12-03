@@ -1,0 +1,6 @@
+{
+  "name": "No inherit",
+  "inherit_setup": false,
+  "isolation": "none",
+  "unknown_key": true
+}

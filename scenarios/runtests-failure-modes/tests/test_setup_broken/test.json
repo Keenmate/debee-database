@@ -1,0 +1,5 @@
+{
+  "name": "Setup broken",
+  "isolation": "transaction",
+  "always_cleanup": true
+}
