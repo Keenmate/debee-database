@@ -75,13 +75,13 @@
       }
     },
     {
-      "name": "get_user versions with signatures",
+      "name": "get_user revisions with signatures",
       "extractor": [
         "--list",
         "auth.get_user"
       ],
       "expect_output": [
-        "auth.get_user (function), 5 versions:",
+        "auth.get_user (function), 5 revisions:",
         "1  CREATE_OR_REPLACE 002_functions.sql:10-11  (integer)",
         "3  CREATE_OR_REPLACE 002_functions.sql:23-24  (integer, character varying)",
         "4  DROP              003_alter.sql:3-3  (integer)",
@@ -90,17 +90,17 @@
       ]
     },
     {
-      "name": "table version = CREATE + ALTERs",
+      "name": "table revision = CREATE + ALTERs",
       "extractor": [
         "--show",
         "auth.user_info",
-        "--version",
+        "--at",
         "@100"
       ],
       "expect_output": [
-        "-- v1 001_schema.sql:2-2 CREATE",
+        "-- r1 001_schema.sql:2-2 CREATE",
         "alter table only auth.user_info add column phone text;",
-        "-- v4 100_late.sql:1-1 ALTER"
+        "-- r4 100_late.sql:1-1 ALTER"
       ],
       "expect_no_output": [
         "owner to postgres"
@@ -117,8 +117,8 @@
         "3"
       ],
       "expect_output": [
-        "--- auth.get_user v1 - 002_functions.sql:10-11",
-        "+++ auth.get_user v3 - 002_functions.sql:23-24",
+        "--- auth.get_user r1 - 002_functions.sql:10-11",
+        "+++ auth.get_user r3 - 002_functions.sql:23-24",
         "+create or replace function auth.get_user(_user_id int4"
       ]
     },
@@ -140,7 +140,7 @@
         "user_info"
       ],
       "expect_output": [
-        "auth.user_info (table), 5 versions:"
+        "auth.user_info (table), 5 revisions:"
       ]
     },
     {
@@ -164,7 +164,7 @@
         "index"
       ],
       "expect_output": [
-        "auth.calculate_user_info (index), 1 version:"
+        "auth.calculate_user_info (index), 1 revision:"
       ]
     },
     {

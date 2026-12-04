@@ -1,0 +1,206 @@
+{
+  "description": "extract-db-objects.py: start_version_update / stop_version_update mark versions (across files, components, missing stop); vX points for --show / --diff, --versions, --changes.",
+  "since": "1.4.0",
+  "steps": [
+    {
+      "name": "prepareVersionTable tags revisions with versions",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "expect_files": [
+        "db-objects.json"
+      ],
+      "expect_json_objects": {
+        "count": 7,
+        "objects": {
+          "app.get_item function": {
+            "total_updates": 3,
+            "last_update_file": "005_v3.sql"
+          },
+          "app.item table": {
+            "total_updates": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "versions, in start order",
+      "extractor": [
+        "--versions"
+      ],
+      "expect_output": [
+        "4 versions:",
+        "002_v1_part1.sql:1 .. 002_v1_part2.sql:2",
+        "003_v2.sql:2 .. 005_v3.sql:1 (ended by the next start, no stop)",
+        "\"Item's names\"",
+        "v1:auth",
+        "004_auth_v1.sql:1-3",
+        "005_v3.sql:1-3"
+      ]
+    },
+    {
+      "name": "revisions carry their version",
+      "extractor": [
+        "--list",
+        "app.get_item"
+      ],
+      "expect_output": [
+        "1  v1  CREATE            002_v1_part1.sql:3-3  (integer)",
+        "2  v2  CREATE_OR_REPLACE 003_v2.sql:5-5  (integer)",
+        "3  v3  CREATE_OR_REPLACE 005_v3.sql:2-2  (integer)"
+      ]
+    },
+    {
+      "name": "after the stop: no version",
+      "extractor": [
+        "--list",
+        "app.outside"
+      ],
+      "expect_output": [
+        "1  CREATE            002_v1_part2.sql:3-3"
+      ]
+    },
+    {
+      "name": "diff between two versions",
+      "extractor": [
+        "--diff",
+        "app.get_item",
+        "--from",
+        "v1:main",
+        "--to",
+        "v3"
+      ],
+      "expect_output": [
+        "--- app.get_item r1 (v1) - 002_v1_part1.sql:3-3",
+        "+++ app.get_item r3 (v3) - 005_v3.sql:2-2",
+        "-create function app.get_item(_id int) returns int language sql as $$ select 1 $$;"
+      ]
+    },
+    {
+      "name": "a version in two components needs the component",
+      "extractor": [
+        "--diff",
+        "app.get_item",
+        "--from",
+        "v1"
+      ],
+      "expect_output": [
+        "Error: v1 is ambiguous: v1:auth, v1:main"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "name": "show as of a version",
+      "extractor": [
+        "--show",
+        "app.get_item",
+        "--at",
+        "v2"
+      ],
+      "expect_output": [
+        "-- app.get_item r2 (v2) - 003_v2.sql:5-5",
+        "select 2"
+      ]
+    },
+    {
+      "name": "table as of a version spanning files",
+      "extractor": [
+        "--show",
+        "app.item",
+        "--at",
+        "v1:main"
+      ],
+      "expect_output": [
+        "-- r1 002_v1_part1.sql:2-2 CREATE (v1)",
+        "-- r2 002_v1_part2.sql:1-1 ALTER (v1)"
+      ]
+    },
+    {
+      "name": "a version without a stop lasts until the next start",
+      "extractor": [
+        "--show",
+        "app.user_account",
+        "--at",
+        "v2"
+      ],
+      "expect_output": [
+        "app.user_account r1 (v1:auth)"
+      ]
+    },
+    {
+      "name": "not created yet",
+      "extractor": [
+        "--show",
+        "app.user_account",
+        "--at",
+        "v1:main"
+      ],
+      "expect_output": [
+        "Error: app.user_account does not exist yet as of v1"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "name": "same revision at both points",
+      "extractor": [
+        "--diff",
+        "app.get_item",
+        "--from",
+        "v3",
+        "--to",
+        "-1"
+      ],
+      "expect_output": [
+        "No change: both points are app.get_item r3 (v3)"
+      ]
+    },
+    {
+      "name": "unknown version",
+      "extractor": [
+        "--show",
+        "app.get_item",
+        "--at",
+        "v9"
+      ],
+      "expect_output": [
+        "Error: No version v9. Run --versions to see them."
+      ],
+      "expect_exit": 1
+    },
+    {
+      "name": "changes of a version",
+      "extractor": [
+        "--changes",
+        "v2"
+      ],
+      "expect_output": [
+        "1 change to 1 object:",
+        "CREATE_OR_REPLACE function          app.get_item  r2  003_v2.sql:5-5  (integer)"
+      ],
+      "expect_no_output": [
+        "user_account"
+      ]
+    },
+    {
+      "name": "changes of the inner component",
+      "extractor": [
+        "--changes",
+        "v1:auth"
+      ],
+      "expect_output": [
+        "CREATE            table             app.user_account  r1  004_auth_v1.sql:2-2"
+      ]
+    },
+    {
+      "name": "changes of a migration number (all its files)",
+      "extractor": [
+        "--changes",
+        "@002"
+      ],
+      "expect_output": [
+        "Migration 002",
+        "4 changes to 3 objects:"
+      ]
+    }
+  ]
+}
