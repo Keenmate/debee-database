@@ -1,5 +1,5 @@
 {
-  "description": "updateDebee from a local release folder: install, nothing to do, DEBEEFEATURES / DEBEESCRIPTS, a file changed locally and --force, --to-version, checksum mismatch, the daily update check.",
+  "description": "updateDebee from a local release folder: install, nothing to do, CRLF checkouts, DEBEEFEATURES / DEBEESCRIPTS, abort, undo of a failed update, a file changed locally and --force, --to-version, bad release descriptions, checksum mismatch, the daily update check.",
   "since": "1.5.0",
   "env": {
     "DEBEEUPDATEURL": "releases"
@@ -78,6 +78,28 @@
       ]
     },
     {
+      "name": "check out a file with CRLF line endings",
+      "script": [
+        "-c",
+        "from pathlib import Path; p = Path('debee/docs/testing.md'); p.write_bytes(p.read_bytes().replace(b'\\n', b'\\r\\n'))"
+      ]
+    },
+    {
+      "name": "CRLF line endings are not a local change",
+      "operations": [
+        "updateDebee"
+      ],
+      "env": {
+        "DEBEESCRIPTS": "{impl}"
+      },
+      "expect_output": [
+        "debee 9.9.0 is installed, nothing to update"
+      ],
+      "expect_no_output": [
+        "changed locally"
+      ]
+    },
+    {
       "name": "AI:off removes debee/ai",
       "operations": [
         "updateDebee"
@@ -94,6 +116,58 @@
       ],
       "expect_files": [
         "debee/docs/testing.md"
+      ]
+    },
+    {
+      "name": "not answering yes aborts with one error line",
+      "operations": [
+        "updateDebee"
+      ],
+      "yes": false,
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "  add     debee/ai/INDEX.txt",
+        "Update aborted by user."
+      ],
+      "expect_no_output": [
+        "Operation failed"
+      ],
+      "expect_no_files": [
+        "debee/ai"
+      ]
+    },
+    {
+      "name": "block debee/ai/updating.txt with a folder",
+      "script": [
+        "-c",
+        "import os; os.makedirs('debee/ai/updating.txt')"
+      ]
+    },
+    {
+      "name": "a failed update is undone",
+      "operations": [
+        "updateDebee"
+      ],
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "  add     debee/ai/INDEX.txt",
+        "update failed:",
+        "nothing was changed"
+      ],
+      "expect_no_files": [
+        "debee/ai/INDEX.txt",
+        "debee/ai/*.debee-new",
+        "debee/*.debee-new"
+      ],
+      "expect_file_contains": {
+        "debee/manifest.json": "\"version\": \"9.9.0\""
+      }
+    },
+    {
+      "name": "remove the folder",
+      "script": [
+        "-c",
+        "import shutil; shutil.rmtree('debee/ai')"
       ]
     },
     {
@@ -169,14 +243,19 @@
       },
       "force": true,
       "expect_output": [
-        "Updated debee to 9.9.0"
+        "Updated debee to 9.9.0",
+        "Copies of the replaced files: .debee/backup/9.9.0-"
       ],
       "expect_files": [
         "debee.ps1",
         "debee.sh",
         "debee.py",
         "debee/ai/INDEX.txt",
-        ".debee/backup/9.9.0/debee/version_table_template.html"
+        ".debee/backup/9.9.0-*/debee/version_table_template.html"
+      ],
+      "expect_no_files": [
+        "debee/*.debee-new",
+        "*.debee-new"
       ]
     },
     {
@@ -200,17 +279,50 @@
       ]
     },
     {
-      "name": "--to-version an older release",
+      "name": "--to-version an older release, with a v",
       "operations": [
         "updateDebee"
       ],
       "env": {
         "DEBEESCRIPTS": "ps1"
       },
-      "to_version": "9.8.0",
+      "to_version": "v9.8.0",
       "expect_output": [
         "debee 9.8.0 is installed, nothing to update"
       ]
+    },
+    {
+      "name": "--to-version a release without debee.json",
+      "operations": [
+        "updateDebee"
+      ],
+      "to_version": "1.4.0",
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "cannot read the release 1.4.0 from releases",
+        "(updateDebee installs releases from 1.5.0 on)"
+      ]
+    },
+    {
+      "name": "publish 9.7.0 with a zip name outside the release folder",
+      "script": [
+        "-c",
+        "import json, os; os.makedirs('releases/download/v9.7.0'); d = json.load(open('releases/download/v9.8.0/debee.json')); d.update(version='9.7.0', zip='../v9.8.0/debee-9.8.0.zip'); json.dump(d, open('releases/download/v9.7.0/debee.json', 'w'))"
+      ]
+    },
+    {
+      "name": "a bad release description changes nothing",
+      "operations": [
+        "updateDebee"
+      ],
+      "to_version": "9.7.0",
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "download/v9.7.0/debee.json is not a debee release description"
+      ],
+      "expect_file_contains": {
+        "debee/manifest.json": "\"version\": \"9.8.0\""
+      }
     },
     {
       "name": "break the checksum of 9.9.0",
@@ -228,6 +340,19 @@
       "expect_exit": "nonzero",
       "expect_output": [
         "debee-9.9.0.zip: SHA-256 does not match the release, nothing was changed"
+      ],
+      "expect_file_contains": {
+        "debee/manifest.json": "\"version\": \"9.8.0\""
+      }
+    },
+    {
+      "name": "--force without updateDebee is ignored",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "force": true,
+      "expect_output": [
+        "orce only applies to updateDebee, ignored"
       ]
     },
     {

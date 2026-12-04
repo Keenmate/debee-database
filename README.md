@@ -104,6 +104,7 @@ come from the harness), the files debee should see, and a `scenario.json`:
       "expect_summary": { "PASSED": 3, "FAILED": 0 },
       "expect_output": ["text"], "expect_no_output": ["text"],
       "expect_files": ["db-objects.json"], "expect_no_files": ["debee/ai"],
+      "expect_file_contains": { "debee/manifest.json": "\"version\": \"9.9.0\"" },
       "expect_json_objects": { "count": 3, "objects": { "auth.get_user function": { "total_updates": 2 } }, "absent": ["public.if table"] },
       "known_issue": { "py": "why it fails today" },
       "checks": [{ "sql": "select ...", "expect": "value" }]
@@ -126,8 +127,11 @@ come from the harness), the files debee should see, and a `scenario.json`:
 - `script` runs Python with those arguments in the working copy instead of an orchestrator (`{debee_root}` = the
   debee repo), e.g. to build a release folder or change a file between steps.
 - `to_version` / `force` pass `--to-version` / `--force` (`-ToVersion` / `-Force`) for `updateDebee`.
-- `{impl}` in `env` values, `expect_output`, `expect_no_output`, `expect_files` and `expect_no_files` is the
-  implementation (`py`, `sh`, `ps1`), so `debee.{impl}` is the running script.
+- `{impl}` in `env` values, `expect_output`, `expect_no_output`, `expect_files`, `expect_no_files` and
+  `expect_file_contains` is the implementation (`py`, `sh`, `ps1`), so `debee.{impl}` is the running script.
+- File names in `expect_files`, `expect_no_files` and `expect_file_contains` may hold `*` / `?` (one path part,
+  e.g. `.debee/backup/9.9.0-*/debee.ps1`); `expect_file_contains` maps a file to text it must contain (in at
+  least one of the matching files).
 - `env` adds environment variables to the step; a top-level `env` applies to every step (a step's own wins).
   `PG*`, `DB*` and `DEBEE*` variables of your own shell never reach a step, and `DEBEEUPDATECHECK=false` is set
   so no step asks GitHub for a new release (a step can turn it on).

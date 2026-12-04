@@ -238,6 +238,14 @@ def json_object_problems(workdir: Path, spec: dict) -> list:
     return problems
 
 
+def matching_paths(workdir: Path, pattern: str) -> list:
+    """The existing paths for a file name; * and ? match within one path part"""
+    if any(char in pattern for char in "*?["):
+        return sorted(workdir.glob(pattern))
+    path = workdir / pattern
+    return [path] if path.exists() else []
+
+
 def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, workdir: Path,
              conn: dict, db: str, outcome: Outcome, version, verbose: bool, dry_run: bool):
     label = f"step {i + 1} {step.get('name') or ','.join(step.get('operations', []))}"
@@ -281,11 +289,18 @@ def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, wor
         if with_impl(text, impl) in output:
             problems.append(f"output contains {with_impl(text, impl)!r}")
     for file_name in step.get("expect_files", []):
-        if not (workdir / with_impl(file_name, impl)).is_file():
+        if not any(path.is_file() for path in matching_paths(workdir, with_impl(file_name, impl))):
             problems.append(f"file {with_impl(file_name, impl)} not created")
     for file_name in step.get("expect_no_files", []):
-        if (workdir / with_impl(file_name, impl)).exists():
+        if matching_paths(workdir, with_impl(file_name, impl)):
             problems.append(f"{with_impl(file_name, impl)} exists")
+    for file_name, text in step.get("expect_file_contains", {}).items():
+        file_name, text = with_impl(file_name, impl), with_impl(text, impl)
+        files = [path for path in matching_paths(workdir, file_name) if path.is_file()]
+        if not files:
+            problems.append(f"file {file_name} not created")
+        elif not any(text in path.read_text(encoding="utf-8", errors="replace") for path in files):
+            problems.append(f"{file_name} lacks {text!r}")
     if "expect_json_objects" in step:
         problems += json_object_problems(workdir, step["expect_json_objects"])
 
