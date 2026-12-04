@@ -71,6 +71,7 @@ The exit code is 1 when anything `FAIL`s.
 | `runtests-failure-modes` | 1.2.0 `SETUP FAILED`, `continue_on_failure: false`, isolation `none` continues, cleanup after a failed setup |
 | `runtests-defaults` | 1.2.0 `tests.json` defaults (isolation, `search_path`, shared setup) for suites and flat files, `inherit_setup`, `helpers: false`, unknown-key warning |
 | `runtests-filter` | 1.3.0 test filter: substring, glob, exact name, comma list, `@groups` (nested, negated), `suite/file`, `!` exclusions; unknown group / cycle / no match exit 1 |
+| `version-table` | 1.4.0 `prepareVersionTable` / `extract-db-objects.py`: statement parser (BOM, comments, function bodies vs `DO` blocks, `search_path`, quoted names, overloads, ad-hoc), all four formats, cache, `--list` / `--show` / `--diff` |
 | `parity` | no database: the embedded helper SQL and the `--llm` text are identical in all three scripts |
 
 ## Adding a scenario
@@ -90,11 +91,15 @@ come from the harness), the files debee should see, and a `scenario.json`:
       "start": 2, "end": 4,
       "test_filter": "name", "test_verbose": false,
       "sql": "select 1", "sql_file": "script.sql",
+      "extractor": ["--list", "auth.get_user"],
+      "env": { "DBDIFFTOOL": "" },
       "yes": true,
       "since": "1.2.0", "until": "1.1.99",
       "expect_exit": 0,
       "expect_summary": { "PASSED": 3, "FAILED": 0 },
       "expect_output": ["text"], "expect_no_output": ["text"],
+      "expect_files": ["db-objects.json"],
+      "expect_json_objects": { "count": 3, "objects": { "auth.get_user function": { "total_updates": 2 } }, "absent": ["public.if table"] },
       "known_issue": { "py": "why it fails today" },
       "checks": [{ "sql": "select ...", "expect": "value" }]
     }
@@ -110,6 +115,13 @@ come from the harness), the files debee should see, and a `scenario.json`:
 - `since` / `until` (on a scenario, step or check) limit it to a range of debee versions, so the
   expectations for a new feature can be written before it is released.
 - Step-level `checks` run right after that step; top-level `checks` after all steps.
+- `extractor` runs `extract-db-objects.py` with those arguments instead of an orchestrator (the same for every
+  implementation). Every working copy gets `extract-db-objects.py` and `debee/version_table_template.html` from the
+  debee repo, as `prepareVersionTable` expects them in the project folder.
+- `env` adds environment variables to the step. `PG*` and `DB*` variables of your own shell never reach a step.
+- `expect_json_objects` checks a `db-objects.json` report (`file` to use another name): `count`, `objects` keyed
+  `schema.name type` (`name schema` for schemas, `schema.table.trigger trigger` for triggers) with the expected
+  fields, and `absent` keys.
 - Every file debee runs should call `select probe.log('<id>');`. The recreate script creates
   `probe.run_log` and `probe.log()`.
 

@@ -20,6 +20,8 @@ SCENARIOS_DIR = ROOT / "scenarios"
 SMOKE = "smoke"  # the root project itself
 PARITY = "parity"  # no database: the three scripts carry identical helper SQL and --llm text
 SCRIPT_FILES = {"py": "debee.py", "sh": "debee.sh", "ps1": "debee.ps1"}
+EXTRACTOR_FILE = "extract-db-objects.py"  # prepareVersionTable runs it from the project folder
+TEMPLATE_FILE = Path("debee") / "version_table_template.html"  # relative to the debee repo and the project
 HELPERS_FIRST_LINE = "-- debee test helpers (pg_temp, PostgreSQL 13+)"
 HELPERS_LAST_LINE_PREFIX = "create function pg_temp.ctx_jsonb("
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -53,8 +55,8 @@ def connection_env() -> dict:
 
 
 def clean_os_env() -> dict:
-    """Parent PG* variables must not leak into debee or psql: the env files are the only source."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("PG")}
+    """Parent PG* / DB* variables must not leak into debee or psql: the env files are the only source."""
+    return {k: v for k, v in os.environ.items() if not k.startswith(("PG", "DB"))}
 
 
 # --------------------------------------------------------------------------- implementations
@@ -79,6 +81,9 @@ def ps_quote(value) -> str:
 
 
 def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
+    if "extractor" in step:
+        # extract-db-objects.py directly (the same for every implementation)
+        return [sys.executable, str(debee_dir / EXTRACTOR_FILE)] + step["extractor"]
     ops = step.get("operations", [])
     if impl == "ps1":
         # -File cannot pass an array to -Operations, so go through -Command
@@ -179,6 +184,39 @@ def run_check(check: dict, impl: str, conn: dict, db: str, outcome: Outcome, ver
     judge(outcome, ok, label, f"expected {check['expect']!r}, got {actual!r}", check.get("known_issue"), impl)
 
 
+def json_object_key(record: dict) -> str:
+    """'schema.name type' ('schema.table.trigger trigger', 'name schema') for a db-objects.json record"""
+    if record["object_type"] == "schema":
+        return f"{record['object_name']} schema"
+    if record.get("table_name"):
+        return f"{record['schema']}.{record['table_name']}.{record['object_name']} {record['object_type']}"
+    return f"{record['schema']}.{record['object_name']} {record['object_type']}"
+
+
+def json_object_problems(workdir: Path, spec: dict) -> list:
+    """Compare a db-objects.json report with {"file", "count", "objects": {key: {field: value}}, "absent": [key]}"""
+    path = workdir / spec.get("file", "db-objects.json")
+    try:
+        records = {json_object_key(r): r for r in json.loads(path.read_text(encoding="utf-8"))}
+    except (OSError, ValueError, KeyError) as error:
+        return [f"cannot read {path.name}: {error}"]
+    problems = []
+    if "count" in spec and len(records) != spec["count"]:
+        problems.append(f"{path.name}: {len(records)} objects, expected {spec['count']} ({', '.join(sorted(records))})")
+    for key, fields in spec.get("objects", {}).items():
+        record = records.get(key)
+        if record is None:
+            problems.append(f"{path.name}: no {key}")
+            continue
+        for field, expected in fields.items():
+            if record.get(field) != expected:
+                problems.append(f"{path.name}: {key} {field} = {record.get(field)!r}, expected {expected!r}")
+    for key in spec.get("absent", []):
+        if key in records:
+            problems.append(f"{path.name}: unexpected {key}")
+    return problems
+
+
 def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, workdir: Path,
              conn: dict, db: str, outcome: Outcome, version, verbose: bool, dry_run: bool):
     label = f"step {i + 1} {step.get('name') or ','.join(step.get('operations', []))}"
@@ -192,7 +230,8 @@ def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, wor
     try:
         proc = subprocess.run(cmd, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-                              env={**clean_os_env(), "NO_COLOR": "1"}, timeout=STEP_TIMEOUT)
+                              env={**clean_os_env(), "NO_COLOR": "1", **step.get("env", {})},
+                              timeout=STEP_TIMEOUT)
         output, code = ANSI.sub("", proc.stdout or ""), proc.returncode
     except subprocess.TimeoutExpired:
         outcome.add("FAIL", f"{label}: timed out after {STEP_TIMEOUT}s")
@@ -219,6 +258,11 @@ def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, wor
     for text in step.get("expect_no_output", []):
         if text in output:
             problems.append(f"output contains {text!r}")
+    for file_name in step.get("expect_files", []):
+        if not (workdir / file_name).is_file():
+            problems.append(f"file {file_name} not created")
+    if "expect_json_objects" in step:
+        problems += json_object_problems(workdir, step["expect_json_objects"])
 
     if problems and not verbose:
         tail = "\n".join("      | " + l for l in output.rstrip().splitlines()[-15:])
@@ -290,13 +334,19 @@ def scenario_dirs() -> dict:
     return found
 
 
-def prepare_workdir(name: str, src: Path, conn: dict, db: str) -> Path:
+def prepare_workdir(name: str, src: Path, conn: dict, db: str, debee_dir: Path) -> Path:
     workdir = Path(tempfile.mkdtemp(prefix=f"debee-{name}-"))
-    ignore = shutil.ignore_patterns(".debee.env", "scenario.json", "__pycache__", "db-objects.*",
+    ignore = shutil.ignore_patterns(".debee.env", "scenario.json", "__pycache__", "db-objects.*", ".debee",
                                     *(ROOT_ONLY if src == ROOT else ()))
     shutil.copytree(src, workdir, ignore=ignore, dirs_exist_ok=True)
     if not (workdir / "00_recreate_database.sql").exists():
         shutil.copy2(ROOT / "00_recreate_database.sql", workdir)
+    # prepareVersionTable expects the extractor and the dashboard template in the project folder
+    if (debee_dir / EXTRACTOR_FILE).is_file():
+        shutil.copy2(debee_dir / EXTRACTOR_FILE, workdir)
+    if (debee_dir.parent / TEMPLATE_FILE).is_file():
+        (workdir / TEMPLATE_FILE).parent.mkdir(exist_ok=True)
+        shutil.copy2(debee_dir.parent / TEMPLATE_FILE, workdir / TEMPLATE_FILE)
     lines = [f"{k}={v}" for k, v in conn.items()] + [f"DBDESTDB={db}"]
     (workdir / ".debee.env").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return workdir
@@ -392,7 +442,7 @@ def main() -> int:
             if not version_applies(spec, version):
                 outcome.add("SKIP", "scenario not for this version")
             else:
-                workdir = prepare_workdir(name, src, conn, db)
+                workdir = prepare_workdir(name, src, conn, db, debee_dir)
                 try:
                     for i, step in enumerate(spec.get("steps", [])):
                         run_step(i, step, impl, base, debee_dir, workdir, conn, db, outcome, version,

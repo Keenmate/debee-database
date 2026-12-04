@@ -1,0 +1,181 @@
+{
+  "description": "prepareVersionTable / extract-db-objects.py: statement parser (BOM, comments, bodies, DO blocks, search_path, quoted names, overloads), report formats, --list / --show / --diff.",
+  "since": "1.4.0",
+  "steps": [
+    {
+      "name": "prepareVersionTable writes every format",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "expect_files": [
+        "db-objects.json",
+        "db-objects.md",
+        "db-objects.csv",
+        "db-objects.html"
+      ],
+      "expect_json_objects": {
+        "count": 13,
+        "objects": {
+          "auth schema": {
+            "schema": "auth",
+            "last_update_file": "001_schema.sql",
+            "last_update_line": 1
+          },
+          "auth.user_info table": {
+            "total_updates": 5,
+            "last_update_file": "99_fix_permissions.sql",
+            "last_update_line": 1,
+            "last_update_operation": "ALTER"
+          },
+          "auth.ix_user_info_username index": {
+            "last_update_file": "001_schema.sql",
+            "last_update_line": 3
+          },
+          "auth.user_info.trg_auth_user_info_calculate trigger": {
+            "last_update_line": 5,
+            "last_update_end_line": 6
+          },
+          "auth.get_user function": {
+            "total_updates": 5,
+            "last_update_file": "adhoc/hotfix/fix_user.sql",
+            "last_update_source": "ad-hoc"
+          },
+          "internal.unqualified_goes_to_internal table": {
+            "last_update_line": 7
+          },
+          "internal.Quoted Name table": {
+            "last_update_file": "002_functions.sql"
+          },
+          "auth.mixed_case table": {
+            "total_updates": 1
+          },
+          "auth.a table": {
+            "total_updates": 2,
+            "last_update_operation": "DROP"
+          },
+          "auth.b table": {
+            "total_updates": 2,
+            "last_update_operation": "DROP"
+          },
+          "auth.audit_log table": {
+            "total_updates": 2,
+            "last_update_line": 13
+          }
+        },
+        "absent": [
+          "auth.commented_out table",
+          "public.__work table",
+          "public.session_only table",
+          "internal.session_only table",
+          "auth.dynamic table",
+          "public.if table",
+          "public.only table",
+          "auth.not_sql table"
+        ]
+      }
+    },
+    {
+      "name": "get_user versions with signatures",
+      "extractor": [
+        "--list",
+        "auth.get_user"
+      ],
+      "expect_output": [
+        "auth.get_user (function), 5 versions:",
+        "1  CREATE_OR_REPLACE 002_functions.sql:10-11  (integer)",
+        "3  CREATE_OR_REPLACE 002_functions.sql:23-24  (integer, character varying)",
+        "4  DROP              003_alter.sql:3-3  (integer)",
+        "5  CREATE_OR_REPLACE adhoc/hotfix/fix_user.sql:1-2  (ad-hoc)  (integer, text)",
+        "Scanned 6 SQL files (0 parsed, 6 from cache)"
+      ]
+    },
+    {
+      "name": "table version = CREATE + ALTERs",
+      "extractor": [
+        "--show",
+        "auth.user_info",
+        "--version",
+        "@100"
+      ],
+      "expect_output": [
+        "-- v1 001_schema.sql:2-2 CREATE",
+        "alter table only auth.user_info add column phone text;",
+        "-- v4 100_late.sql:1-1 ALTER"
+      ],
+      "expect_no_output": [
+        "owner to postgres"
+      ]
+    },
+    {
+      "name": "diff without a tool prints a unified diff",
+      "extractor": [
+        "--diff",
+        "auth.get_user",
+        "--from",
+        "1",
+        "--to",
+        "3"
+      ],
+      "expect_output": [
+        "--- auth.get_user v1 - 002_functions.sql:10-11",
+        "+++ auth.get_user v3 - 002_functions.sql:23-24",
+        "+create or replace function auth.get_user(_user_id int4"
+      ]
+    },
+    {
+      "name": "unknown object",
+      "extractor": [
+        "--diff",
+        "auth.nope"
+      ],
+      "expect_exit": 1,
+      "expect_output": [
+        "Error: No object named auth.nope"
+      ]
+    },
+    {
+      "name": "unqualified name resolves when unique",
+      "extractor": [
+        "--list",
+        "user_info"
+      ],
+      "expect_output": [
+        "auth.user_info (table), 5 versions:"
+      ]
+    },
+    {
+      "name": "ambiguous name needs --type",
+      "extractor": [
+        "--list",
+        "calculate_user_info"
+      ],
+      "expect_exit": 1,
+      "expect_output": [
+        "is ambiguous",
+        "Qualify the name or use --type."
+      ]
+    },
+    {
+      "name": "--type picks one",
+      "extractor": [
+        "--list",
+        "calculate_user_info",
+        "--type",
+        "index"
+      ],
+      "expect_output": [
+        "auth.calculate_user_info (index), 1 version:"
+      ]
+    },
+    {
+      "name": "csv report on stdout",
+      "extractor": [
+        "--format",
+        "csv"
+      ],
+      "expect_output": [
+        "Schema,ObjectName,ObjectType,LastUpdateFile"
+      ]
+    }
+  ]
+}
