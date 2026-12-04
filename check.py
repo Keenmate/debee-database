@@ -24,6 +24,8 @@ EXTRACTOR_FILE = "extract-db-objects.py"  # prepareVersionTable runs it from the
 TEMPLATE_FILE = Path("debee") / "version_table_template.html"  # relative to the debee repo and the project
 HELPERS_FIRST_LINE = "-- debee test helpers (pg_temp, PostgreSQL 13+)"
 HELPERS_LAST_LINE_PREFIX = "create function pg_temp.ctx_jsonb("
+UPDATER_FIRST_LINE = "# debee updater: updateDebee and the update check (Python 3.7+, standard library only)"
+UPDATER_LAST_LINE_PREFIX = "    sys.exit(main(sys.argv[1:]))"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CONNECTION_KEYS = re.compile(r"^(PG[A-Z]+|DBCONNECTDB|DBPSQLFILE|DBPGRESTOREFILE)$")
 ROOT_ONLY = ("scenarios", "check.py", "Makefile", "README.md", "CLAUDE.md", "scenario.json", ".editorconfig", ".gitignore")
@@ -55,8 +57,16 @@ def connection_env() -> dict:
 
 
 def clean_os_env() -> dict:
-    """Parent PG* / DB* variables must not leak into debee or psql: the env files are the only source."""
-    return {k: v for k, v in os.environ.items() if not k.startswith(("PG", "DB"))}
+    """Parent PG* / DB* / DEBEE* variables must not leak into debee or psql: the env files are the only source.
+    The daily update check is off (a step turns it on with DEBEEUPDATECHECK), so no step reaches GitHub."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PG", "DB", "DEBEE")) and k != "CI"}
+    env["DEBEEUPDATECHECK"] = "false"
+    return env
+
+
+def with_impl(value: str, impl: str) -> str:
+    """{impl} in a step value: the running implementation (py, sh, ps1)"""
+    return value.replace("{impl}", impl)
 
 
 # --------------------------------------------------------------------------- implementations
@@ -84,6 +94,9 @@ def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
     if "extractor" in step:
         # extract-db-objects.py directly (the same for every implementation)
         return [sys.executable, str(debee_dir / EXTRACTOR_FILE)] + step["extractor"]
+    if "script" in step:
+        # a Python script or -c code run in the working copy, {debee_root} = the debee repo
+        return [sys.executable] + [a.replace("{debee_root}", str(debee_dir.parent)) for a in step["script"]]
     ops = step.get("operations", [])
     if impl == "ps1":
         # -File cannot pass an array to -Operations, so go through -Command
@@ -102,6 +115,10 @@ def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
             parts += ["-Sql", ps_quote(step["sql"])]
         if "sql_file" in step:
             parts += ["-SqlFile", ps_quote(step["sql_file"])]
+        if "to_version" in step:
+            parts += ["-ToVersion", ps_quote(step["to_version"])]
+        if step.get("force"):
+            parts.append("-Force")
         if step.get("yes", True):
             parts.append("-Yes")
         parts += [*step.get("extra_args", {}).get("ps1", [])]
@@ -122,6 +139,10 @@ def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
         cmd += ["--sql", step["sql"]]
     if "sql_file" in step:
         cmd += ["--sql-file", step["sql_file"]]
+    if "to_version" in step:
+        cmd += ["--to-version", step["to_version"]]
+    if step.get("force"):
+        cmd.append("--force")
     if step.get("yes", True):
         cmd.append("-y")
     cmd += step.get("extra_args", {}).get(impl, [])
@@ -230,7 +251,8 @@ def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, wor
     try:
         proc = subprocess.run(cmd, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-                              env={**clean_os_env(), "NO_COLOR": "1", **step.get("env", {})},
+                              env={**clean_os_env(), "NO_COLOR": "1",
+                                   **{k: with_impl(v, impl) for k, v in step.get("env", {}).items()}},
                               timeout=STEP_TIMEOUT)
         output, code = ANSI.sub("", proc.stdout or ""), proc.returncode
     except subprocess.TimeoutExpired:
@@ -253,14 +275,17 @@ def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, wor
         if got != value:
             problems.append(f"{key} {got}, expected {value}")
     for text in step.get("expect_output", []):
-        if text not in output:
-            problems.append(f"output lacks {text!r}")
+        if with_impl(text, impl) not in output:
+            problems.append(f"output lacks {with_impl(text, impl)!r}")
     for text in step.get("expect_no_output", []):
-        if text in output:
-            problems.append(f"output contains {text!r}")
+        if with_impl(text, impl) in output:
+            problems.append(f"output contains {with_impl(text, impl)!r}")
     for file_name in step.get("expect_files", []):
-        if not (workdir / file_name).is_file():
-            problems.append(f"file {file_name} not created")
+        if not (workdir / with_impl(file_name, impl)).is_file():
+            problems.append(f"file {with_impl(file_name, impl)} not created")
+    for file_name in step.get("expect_no_files", []):
+        if (workdir / with_impl(file_name, impl)).exists():
+            problems.append(f"{with_impl(file_name, impl)} exists")
     if "expect_json_objects" in step:
         problems += json_object_problems(workdir, step["expect_json_objects"])
 
@@ -275,13 +300,13 @@ def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, wor
 
 # --------------------------------------------------------------------------- parity (no database)
 
-def helpers_block(path: Path):
-    """The embedded helper SQL, from its first to its last line (None if not found)"""
+def embedded_block(path: Path, first_line: str = HELPERS_FIRST_LINE, last_line_prefix: str = HELPERS_LAST_LINE_PREFIX):
+    """Embedded code (the helper SQL by default), from its first to its last line (None if not found)"""
     lines = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").split("\n")
-    if HELPERS_FIRST_LINE not in lines:
+    if first_line not in lines:
         return None
-    start = lines.index(HELPERS_FIRST_LINE)
-    end = next((i for i in range(start, len(lines)) if lines[i].startswith(HELPERS_LAST_LINE_PREFIX)), None)
+    start = lines.index(first_line)
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith(last_line_prefix)), None)
     return None if end is None else "\n".join(lines[start:end + 1])
 
 
@@ -307,15 +332,22 @@ def llm_output(impl: str, base: list, debee_dir: Path) -> str:
 
 
 def run_parity(impls: dict, all_impls: dict, debee_dir: Path, outcome: Outcome):
-    reference = helpers_block(debee_dir / SCRIPT_FILES["py"])
+    reference = embedded_block(debee_dir / SCRIPT_FILES["py"])
     if reference is None:
         outcome.add("SKIP", "no helper SQL in debee.py (debee < 1.2.0)")
     for impl in impls:
         if impl == "py" or reference is None:
             continue
-        block = helpers_block(debee_dir / SCRIPT_FILES[impl])
+        block = embedded_block(debee_dir / SCRIPT_FILES[impl])
         detail = "helper SQL not found" if block is None else first_difference(reference, block)
         judge(outcome, block == reference, f"helper SQL in {SCRIPT_FILES[impl]} equals debee.py", detail, None, impl)
+
+    # updateDebee: debee.sh runs the same Python program as debee.py (debee.ps1 has its own)
+    updater = embedded_block(debee_dir / SCRIPT_FILES["py"], UPDATER_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
+    if updater is not None and "sh" in impls:
+        block = embedded_block(debee_dir / SCRIPT_FILES["sh"], UPDATER_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
+        detail = "updater not found" if block is None else first_difference(updater, block)
+        judge(outcome, block == updater, "updater in debee.sh equals debee.py", detail, None, "sh")
 
     llm_reference = llm_output("py", all_impls["py"], debee_dir)
     for impl, base in impls.items():
@@ -377,7 +409,7 @@ def main() -> int:
     if args.list:
         for name, path in available.items():
             if path is None:
-                print(f"{name:20} helper SQL and --llm text identical in all three scripts (no database)")
+                print(f"{name:20} helper SQL, updater and --llm text identical in the scripts (no database)")
                 continue
             spec = json.loads((path / "scenario.json").read_text(encoding="utf-8"))
             print(f"{name:20} {spec.get('description', '')}")
@@ -445,6 +477,7 @@ def main() -> int:
                 workdir = prepare_workdir(name, src, conn, db, debee_dir)
                 try:
                     for i, step in enumerate(spec.get("steps", [])):
+                        step = {**step, "env": {**spec.get("env", {}), **step.get("env", {})}}
                         run_step(i, step, impl, base, debee_dir, workdir, conn, db, outcome, version,
                                  args.verbose, args.dry_run)
                     if not args.dry_run:

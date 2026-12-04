@@ -1,0 +1,271 @@
+{
+  "description": "updateDebee from a local release folder: install, nothing to do, DEBEEFEATURES / DEBEESCRIPTS, a file changed locally and --force, --to-version, checksum mismatch, the daily update check.",
+  "since": "1.5.0",
+  "env": {
+    "DEBEEUPDATEURL": "releases"
+  },
+  "steps": [
+    {
+      "name": "build release 9.9.0 (latest)",
+      "script": [
+        "{debee_root}/.github/scripts/package-release.py",
+        "1.5.0",
+        "releases",
+        "--latest",
+        "--as-version",
+        "9.9.0"
+      ],
+      "expect_files": [
+        "releases/latest/download/debee.json",
+        "releases/download/v9.9.0/debee-9.9.0.zip"
+      ]
+    },
+    {
+      "name": "build release 9.8.0",
+      "script": [
+        "{debee_root}/.github/scripts/package-release.py",
+        "1.5.0",
+        "releases",
+        "--as-version",
+        "9.8.0"
+      ]
+    },
+    {
+      "name": "updateDebee runs on its own",
+      "operations": [
+        "updateDebee",
+        "runTests"
+      ],
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "updateDebee runs on its own, without other operations"
+      ],
+      "expect_no_files": [
+        "debee/manifest.json"
+      ]
+    },
+    {
+      "name": "install the latest release",
+      "operations": [
+        "updateDebee"
+      ],
+      "expect_output": [
+        "-> 9.9.0",
+        "  add     debee/ai/INDEX.txt",
+        "  add     debee.{impl}",
+        "Updated debee to 9.9.0"
+      ],
+      "expect_no_output": [
+        "add     extract-db-objects.py",
+        "add     debee/version_table_template.html"
+      ],
+      "expect_files": [
+        "debee.{impl}",
+        "debee/manifest.json",
+        "debee/ai/INDEX.txt",
+        "debee/docs/testing.md",
+        "debee/examples/tests/tests.json",
+        "extract-db-objects.py"
+      ]
+    },
+    {
+      "name": "nothing to update",
+      "operations": [
+        "updateDebee"
+      ],
+      "expect_output": [
+        "debee 9.9.0 is installed, nothing to update"
+      ]
+    },
+    {
+      "name": "AI:off removes debee/ai",
+      "operations": [
+        "updateDebee"
+      ],
+      "env": {
+        "DEBEEFEATURES": "AI:off;docs:on"
+      },
+      "expect_output": [
+        "  remove  debee/ai/INDEX.txt",
+        "Updated debee to 9.9.0 ("
+      ],
+      "expect_no_files": [
+        "debee/ai"
+      ],
+      "expect_files": [
+        "debee/docs/testing.md"
+      ]
+    },
+    {
+      "name": "VERSIONTABLE:off stops prepareVersionTable",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "env": {
+        "DEBEEFEATURES": "VERSIONTABLE:off"
+      },
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "prepareVersionTable is turned off (DEBEEFEATURES=VERSIONTABLE:off)"
+      ]
+    },
+    {
+      "name": "unknown feature",
+      "operations": [
+        "updateDebee"
+      ],
+      "env": {
+        "DEBEEFEATURES": "AI=off"
+      },
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "DEBEEFEATURES: unknown feature 'AI=off' (use AI, VERSIONTABLE, DOCS)"
+      ]
+    },
+    {
+      "name": "unknown script",
+      "operations": [
+        "updateDebee"
+      ],
+      "env": {
+        "DEBEESCRIPTS": "ps1;bat"
+      },
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "DEBEESCRIPTS: unknown script 'bat' (use ps1, sh, py)"
+      ]
+    },
+    {
+      "name": "change the template locally",
+      "script": [
+        "-c",
+        "open('debee/version_table_template.html', 'a').write('<!-- local -->')"
+      ]
+    },
+    {
+      "name": "a file changed locally stops the update",
+      "operations": [
+        "updateDebee"
+      ],
+      "env": {
+        "DEBEESCRIPTS": "ps1;sh;py"
+      },
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "  update  debee/version_table_template.html",
+        "changed locally since the last update: debee/version_table_template.html"
+      ],
+      "expect_no_files": [
+        "debee/ai"
+      ]
+    },
+    {
+      "name": "--force overwrites it and keeps a copy",
+      "operations": [
+        "updateDebee"
+      ],
+      "env": {
+        "DEBEESCRIPTS": "ps1;sh;py"
+      },
+      "force": true,
+      "expect_output": [
+        "Updated debee to 9.9.0"
+      ],
+      "expect_files": [
+        "debee.ps1",
+        "debee.sh",
+        "debee.py",
+        "debee/ai/INDEX.txt",
+        ".debee/backup/9.9.0/debee/version_table_template.html"
+      ]
+    },
+    {
+      "name": "DEBEESCRIPTS removes the other scripts",
+      "operations": [
+        "updateDebee"
+      ],
+      "env": {
+        "DEBEESCRIPTS": "ps1"
+      },
+      "expect_output": [
+        "  remove  debee.py",
+        "  remove  debee.sh"
+      ],
+      "expect_files": [
+        "debee.ps1"
+      ],
+      "expect_no_files": [
+        "debee.py",
+        "debee.sh"
+      ]
+    },
+    {
+      "name": "--to-version an older release",
+      "operations": [
+        "updateDebee"
+      ],
+      "env": {
+        "DEBEESCRIPTS": "ps1"
+      },
+      "to_version": "9.8.0",
+      "expect_output": [
+        "debee 9.8.0 is installed, nothing to update"
+      ]
+    },
+    {
+      "name": "break the checksum of 9.9.0",
+      "script": [
+        "-c",
+        "import json; p = 'releases/download/v9.9.0/debee.json'; d = json.load(open(p)); d['sha256'] = 'ab' * 32; json.dump(d, open(p, 'w'))"
+      ]
+    },
+    {
+      "name": "a checksum mismatch changes nothing",
+      "operations": [
+        "updateDebee"
+      ],
+      "to_version": "9.9.0",
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "debee-9.9.0.zip: SHA-256 does not match the release, nothing was changed"
+      ]
+    },
+    {
+      "name": "the update check is off in the harness",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "expect_no_output": [
+        "is available"
+      ]
+    },
+    {
+      "name": "the update check reports the latest release",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "env": {
+        "DEBEEUPDATECHECK": "true"
+      },
+      "expect_output": [
+        "debee 9.9.0 is available (you have"
+      ],
+      "expect_files": [
+        ".debee/update-check.json"
+      ]
+    },
+    {
+      "name": "an unreachable release source does not fail the run",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "env": {
+        "DEBEEUPDATECHECK": "true",
+        "DEBEEUPDATEURL": "http://127.0.0.1:9"
+      },
+      "expect_no_output": [
+        "is available"
+      ]
+    }
+  ]
+}

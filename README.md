@@ -74,7 +74,8 @@ The exit code is 1 when anything `FAIL`s.
 | `version-table` | 1.4.0 `prepareVersionTable` / `extract-db-objects.py`: statement parser (BOM, comments, function bodies vs `DO` blocks, `search_path`, quoted names, overloads, ad-hoc), all four formats, cache, `--list` / `--show` / `--diff` |
 | `version-markers` | 1.4.0 `start_version_update` / `stop_version_update` as versions: spanning files, components, missing stop; `vX` points for `--show` / `--diff`, `--versions`, `--changes` |
 | `object-links` | 1.4.0 history across renames (`RENAME TO`, `SET SCHEMA`, schema rename, triggers follow their table) and `-- debee:` directives (`continues`, `continued-by`, `replaces`, `replaced-by`, `ignore`) |
-| `parity` | no database: the embedded helper SQL and the `--llm` text are identical in all three scripts |
+| `self-update` | 1.5.0 `updateDebee` from a local release folder: install, nothing to do, `DEBEEFEATURES` / `DEBEESCRIPTS` (add, remove, `VERSIONTABLE:off` stops `prepareVersionTable`), a file changed locally and `--force`, `--to-version`, checksum mismatch, the daily update check |
+| `parity` | no database: the embedded helper SQL and the `--llm` text are identical in all three scripts, the updater in `debee.sh` equals `debee.py` |
 
 ## Adding a scenario
 
@@ -94,13 +95,15 @@ come from the harness), the files debee should see, and a `scenario.json`:
       "test_filter": "name", "test_verbose": false,
       "sql": "select 1", "sql_file": "script.sql",
       "extractor": ["--list", "auth.get_user"],
+      "script": ["{debee_root}/.github/scripts/package-release.py", "1.5.0", "releases", "--latest"],
+      "to_version": "1.5.0", "force": true,
       "env": { "DBDIFFTOOL": "" },
       "yes": true,
       "since": "1.2.0", "until": "1.1.99",
       "expect_exit": 0,
       "expect_summary": { "PASSED": 3, "FAILED": 0 },
       "expect_output": ["text"], "expect_no_output": ["text"],
-      "expect_files": ["db-objects.json"],
+      "expect_files": ["db-objects.json"], "expect_no_files": ["debee/ai"],
       "expect_json_objects": { "count": 3, "objects": { "auth.get_user function": { "total_updates": 2 } }, "absent": ["public.if table"] },
       "known_issue": { "py": "why it fails today" },
       "checks": [{ "sql": "select ...", "expect": "value" }]
@@ -120,7 +123,14 @@ come from the harness), the files debee should see, and a `scenario.json`:
 - `extractor` runs `extract-db-objects.py` with those arguments instead of an orchestrator (the same for every
   implementation). Every working copy gets `extract-db-objects.py` and `debee/version_table_template.html` from the
   debee repo, as `prepareVersionTable` expects them in the project folder.
-- `env` adds environment variables to the step. `PG*` and `DB*` variables of your own shell never reach a step.
+- `script` runs Python with those arguments in the working copy instead of an orchestrator (`{debee_root}` = the
+  debee repo), e.g. to build a release folder or change a file between steps.
+- `to_version` / `force` pass `--to-version` / `--force` (`-ToVersion` / `-Force`) for `updateDebee`.
+- `{impl}` in `env` values, `expect_output`, `expect_no_output`, `expect_files` and `expect_no_files` is the
+  implementation (`py`, `sh`, `ps1`), so `debee.{impl}` is the running script.
+- `env` adds environment variables to the step; a top-level `env` applies to every step (a step's own wins).
+  `PG*`, `DB*` and `DEBEE*` variables of your own shell never reach a step, and `DEBEEUPDATECHECK=false` is set
+  so no step asks GitHub for a new release (a step can turn it on).
 - `expect_json_objects` checks a `db-objects.json` report (`file` to use another name): `count`, `objects` keyed
   `schema.name type` (`name schema` for schemas, `schema.table.trigger trigger` for triggers) with the expected
   fields, and `absent` keys.
