@@ -9,7 +9,7 @@
       "name": "build release 9.9.0 (latest)",
       "script": [
         "{debee_root}/.github/scripts/package-release.py",
-        "1.5.0",
+        "{debee_version}",
         "releases",
         "--latest",
         "--as-version",
@@ -21,13 +21,16 @@
       ]
     },
     {
-      "name": "build release 9.8.0",
+      "name": "build release 9.8.0 from the 1.4.0 notes (a different file set)",
       "script": [
         "{debee_root}/.github/scripts/package-release.py",
-        "1.5.0",
+        "1.4.0",
         "releases",
         "--as-version",
         "9.8.0"
+      ],
+      "expect_files": [
+        "releases/download/v9.8.0/debee-9.8.0.zip"
       ]
     },
     {
@@ -213,7 +216,7 @@
       "name": "change the template locally",
       "script": [
         "-c",
-        "open('debee/version_table_template.html', 'a').write('<!-- local -->')"
+        "from pathlib import Path; p = Path('debee/version_table_template.html'); p.write_text(p.read_text(encoding='utf-8') + '<!-- local -->', encoding='utf-8')"
       ]
     },
     {
@@ -288,8 +291,16 @@
       },
       "to_version": "v9.8.0",
       "expect_output": [
-        "debee 9.8.0 is installed, nothing to update"
-      ]
+        "debee 9.9.0 -> 9.8.0",
+        "  add     debee/release-notes/1.4.0.md",
+        "Updated debee to 9.8.0"
+      ],
+      "expect_files": [
+        "debee/release-notes/1.4.0.md"
+      ],
+      "expect_file_contains": {
+        "debee/manifest.json": "\"version\": \"9.8.0\""
+      }
     },
     {
       "name": "--to-version a release without debee.json",
@@ -307,7 +318,7 @@
       "name": "publish 9.7.0 with a zip name outside the release folder",
       "script": [
         "-c",
-        "import json, os; os.makedirs('releases/download/v9.7.0'); d = json.load(open('releases/download/v9.8.0/debee.json')); d.update(version='9.7.0', zip='../v9.8.0/debee-9.8.0.zip'); json.dump(d, open('releases/download/v9.7.0/debee.json', 'w'))"
+        "import json; from pathlib import Path; d = json.loads(Path('releases/download/v9.8.0/debee.json').read_text()); d.update(version='9.7.0', zip='../v9.8.0/debee-9.8.0.zip'); p = Path('releases/download/v9.7.0/debee.json'); p.parent.mkdir(); p.write_text(json.dumps(d))"
       ]
     },
     {
@@ -328,7 +339,7 @@
       "name": "break the checksum of 9.9.0",
       "script": [
         "-c",
-        "import json; p = 'releases/download/v9.9.0/debee.json'; d = json.load(open(p)); d['sha256'] = 'ab' * 32; json.dump(d, open(p, 'w'))"
+        "import json; from pathlib import Path; p = Path('releases/download/v9.9.0/debee.json'); d = json.loads(p.read_text()); d['sha256'] = 'ab' * 32; p.write_text(json.dumps(d))"
       ]
     },
     {
@@ -356,13 +367,16 @@
       ]
     },
     {
-      "name": "the update check is off in the harness",
+      "name": "DEBEEUPDATECHECK=false: no update line",
       "operations": [
         "prepareVersionTable"
       ],
       "expect_no_output": [
         "is available"
-      ]
+      ],
+      "env": {
+        "DEBEEUPDATECHECK": "false"
+      }
     },
     {
       "name": "the update check reports the latest release",
@@ -390,7 +404,11 @@
       },
       "expect_no_output": [
         "is available"
-      ]
+      ],
+      "expect_file_contains": {
+        ".debee/update-check.json": "\"url\":\"http://127.0.0.1:9\",\"checked\":"
+      },
+      "expect_output": []
     }
   ]
 }

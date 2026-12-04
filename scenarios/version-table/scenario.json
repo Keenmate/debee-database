@@ -1,5 +1,5 @@
 {
-  "description": "prepareVersionTable / extract-db-objects.py: statement parser (BOM, comments, bodies, DO blocks, search_path, quoted names, overloads), report formats, --list / --show / --diff.",
+  "description": "prepareVersionTable / extract-db-objects.py: statement parser (BOM, comments, bodies, DO blocks, search_path, quoted names, overloads), report formats, --list / --show / --diff, the warnings of every format.",
   "since": "1.4.0",
   "steps": [
     {
@@ -72,6 +72,11 @@
           "public.only table",
           "auth.not_sql table"
         ]
+      },
+      "expect_file_contains": {
+        "db-objects.md": "| auth | get\\_user | function | adhoc/hotfix/fix\\_user.sql |",
+        "db-objects.csv": "auth,get_user,function,adhoc/hotfix/fix_user.sql,",
+        "db-objects.html": "\"object_name\": \"get_user\","
       }
     },
     {
@@ -175,6 +180,22 @@
       ],
       "expect_output": [
         "Schema,ObjectName,ObjectType,LastUpdateFile"
+      ]
+    },
+    {
+      "name": "a template without loadData()",
+      "script": [
+        "-c",
+        "from pathlib import Path; Path('debee/version_table_template.html').write_text('<html><body></body></html>')"
+      ]
+    },
+    {
+      "name": "warnings of a later format are shown (only html has this one)",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "expect_output": [
+        "Warning: loadData() not found in the template, using the plain HTML table"
       ]
     }
   ]

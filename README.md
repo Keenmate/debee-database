@@ -71,10 +71,10 @@ The exit code is 1 when anything `FAIL`s.
 | `runtests-failure-modes` | 1.2.0 `SETUP FAILED`, `continue_on_failure: false`, isolation `none` continues, cleanup after a failed setup |
 | `runtests-defaults` | 1.2.0 `tests.json` defaults (isolation, `search_path`, shared setup) for suites and flat files, `inherit_setup`, `helpers: false`, unknown-key warning |
 | `runtests-filter` | 1.3.0 test filter: substring, glob, exact name, comma list, `@groups` (nested, negated), `suite/file`, `!` exclusions; unknown group / cycle / no match exit 1 |
-| `version-table` | 1.4.0 `prepareVersionTable` / `extract-db-objects.py`: statement parser (BOM, comments, function bodies vs `DO` blocks, `search_path`, quoted names, overloads, ad-hoc), all four formats, cache, `--list` / `--show` / `--diff` |
+| `version-table` | 1.4.0 `prepareVersionTable` / `extract-db-objects.py`: statement parser (BOM, comments, function bodies vs `DO` blocks, `search_path`, quoted names, overloads, ad-hoc), all four formats with their content, cache, `--list` / `--show` / `--diff`; 1.5.0 the warnings of every format |
 | `version-markers` | 1.4.0 `start_version_update` / `stop_version_update` as versions: spanning files, components, missing stop; `vX` points for `--show` / `--diff`, `--versions`, `--changes` |
-| `object-links` | 1.4.0 history across renames (`RENAME TO`, `SET SCHEMA`, schema rename, triggers follow their table) and `-- debee:` directives (`continues`, `continued-by`, `replaces`, `replaced-by`, `ignore`) |
-| `self-update` | 1.5.0 `updateDebee` from a local release folder: install, nothing to do, `DEBEEFEATURES` / `DEBEESCRIPTS` (add, remove, `VERSIONTABLE:off` stops `prepareVersionTable`), a file changed locally and `--force`, `--to-version`, checksum mismatch, the daily update check |
+| `object-links` | 1.4.0 history across renames (`RENAME TO`, `SET SCHEMA`, schema rename, triggers follow their table) and `-- debee:` directives (`continues`, `continued-by`, `replaces`, `replaced-by`, `ignore`); 1.5.0 argument types as Postgres names them (arrays, `timestamp`, `float`), procedure OUT arguments in directives, a directive at the end of a `DO` body, `--diff --to` alone |
+| `self-update` | 1.5.0 `updateDebee` from a local release folder: install, nothing to do, CRLF checkouts, `DEBEEFEATURES` / `DEBEESCRIPTS` (add, remove, `VERSIONTABLE:off` stops `prepareVersionTable`), abort, undo of a failed update, a file changed locally and `--force` (timestamped backup), `--to-version` (a real downgrade, `v` prefix, a release without `debee.json`), a bad release description, checksum mismatch, the daily update check and its cache |
 | `parity` | no database: the embedded helper SQL and the `--llm` text are identical in all three scripts, the updater in `debee.sh` equals `debee.py` |
 
 ## Adding a scenario
@@ -95,7 +95,7 @@ come from the harness), the files debee should see, and a `scenario.json`:
       "test_filter": "name", "test_verbose": false,
       "sql": "select 1", "sql_file": "script.sql",
       "extractor": ["--list", "auth.get_user"],
-      "script": ["{debee_root}/.github/scripts/package-release.py", "1.5.0", "releases", "--latest"],
+      "script": ["{debee_root}/.github/scripts/package-release.py", "{debee_version}", "releases", "--latest"],
       "to_version": "1.5.0", "force": true,
       "env": { "DBDIFFTOOL": "" },
       "yes": true,
@@ -116,28 +116,35 @@ come from the harness), the files debee should see, and a `scenario.json`:
 }
 ```
 
-- Every key except `operations` is optional. `expect_exit` defaults to `0` and also accepts `"nonzero"`;
-  `yes` defaults to `true` (passes `-y` / `-Yes`).
+- A step runs exactly one of `operations` (the orchestrator), `extractor` or `script`; every other key is
+  optional. `expect_exit` defaults to `0` and also accepts `"nonzero"`; `yes` defaults to `true` (passes
+  `-y` / `-Yes`). A check needs `sql` and `expect` and may have `name`, `since` / `until` and `known_issue`.
+- Unknown keys (a typo like `expect_ouput`) fail the scenario before it runs, so an expectation can't be
+  skipped silently.
 - `since` / `until` (on a scenario, step or check) limit it to a range of debee versions, so the
   expectations for a new feature can be written before it is released.
 - Step-level `checks` run right after that step; top-level `checks` after all steps.
 - `extractor` runs `extract-db-objects.py` with those arguments instead of an orchestrator (the same for every
   implementation). Every working copy gets `extract-db-objects.py` and `debee/version_table_template.html` from the
   debee repo, as `prepareVersionTable` expects them in the project folder.
-- `script` runs Python with those arguments in the working copy instead of an orchestrator (`{debee_root}` = the
-  debee repo), e.g. to build a release folder or change a file between steps.
+- `script` runs Python with those arguments in the working copy instead of an orchestrator, e.g. to build a
+  release folder or change a file between steps.
 - `to_version` / `force` pass `--to-version` / `--force` (`-ToVersion` / `-Force`) for `updateDebee`.
-- `{impl}` in `env` values, `expect_output`, `expect_no_output`, `expect_files`, `expect_no_files` and
-  `expect_file_contains` is the implementation (`py`, `sh`, `ps1`), so `debee.{impl}` is the running script.
+- Placeholders in any string of a step: `{impl}` = the implementation (`py`, `sh`, `ps1`), so `debee.{impl}`
+  is the running script; `{debee_root}` = the debee repo; `{debee_version}` = the version of the script
+  under test (`-V`).
 - File names in `expect_files`, `expect_no_files` and `expect_file_contains` may hold `*` / `?` (one path part,
   e.g. `.debee/backup/9.9.0-*/debee.ps1`); `expect_file_contains` maps a file to text it must contain (in at
   least one of the matching files).
 - `env` adds environment variables to the step; a top-level `env` applies to every step (a step's own wins).
-  `PG*`, `DB*` and `DEBEE*` variables of your own shell never reach a step, and `DEBEEUPDATECHECK=false` is set
-  so no step asks GitHub for a new release (a step can turn it on).
-- `expect_json_objects` checks a `db-objects.json` report (`file` to use another name): `count`, `objects` keyed
-  `schema.name type` (`name schema` for schemas, `schema.table.trigger trigger` for triggers) with the expected
-  fields, and `absent` keys.
+  `PG*`, `DB*` and `DEBEE*` variables and `CI` of your own shell never reach a step, and
+  `DEBEEUPDATECHECK=false` is set so no step asks GitHub for a new release (a step can turn it on). The env
+  files of the scenario win over `env`, as debee loads them on top of the environment.
+- `expect_json_objects` checks a `db-objects.json` report (`file` to use another name): `count` (records in
+  the file), `objects` keyed `schema.name type` (`name schema` for schemas, `schema.table.trigger trigger` for
+  triggers) with the expected fields, and `absent` keys. A key that appears twice is a failure.
+- Step output is stdout and stderr together; a `checks` query compares psql's stdout only (its stderr is
+  shown when it fails).
 - Every file debee runs should call `select probe.log('<id>');`. The recreate script creates
   `probe.run_log` and `probe.log()`.
 

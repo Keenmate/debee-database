@@ -10,4 +10,6 @@ begin
 end;
 -- debee:replaces app.typo
 $$;
+create table app.moved(id int);
+alter table app.moved set schema archive;
 select * from public.stop_version_update('5');

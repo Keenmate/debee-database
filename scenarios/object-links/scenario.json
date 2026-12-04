@@ -125,14 +125,12 @@
     {
       "name": "a new overload continues the old one",
       "extractor": [
-        "--show",
-        "app.get_item",
-        "--at",
-        "v1"
+        "--list",
+        "app.get_item"
       ],
       "expect_output": [
-        "-- app.get_item r1 (v1)",
-        "select 1"
+        "continues app.get_item(integer) (v2, 003_v2.sql:7)",
+        "1  v1  CREATE            002_v1.sql:7-7  (integer)"
       ]
     },
     {
@@ -257,6 +255,17 @@
       "expect_exit": "nonzero",
       "expect_output": [
         "Error: r1 is the first revision of app.create_document(text); nothing before it"
+      ]
+    },
+    {
+      "name": "SET SCHEMA moves a table",
+      "extractor": [
+        "--list",
+        "archive.moved"
+      ],
+      "expect_output": [
+        "continues app.moved (rename, v5, 006_v5.sql:14)",
+        "1  v5  CREATE            006_v5.sql:13-13  as app.moved"
       ]
     }
   ]

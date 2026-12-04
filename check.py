@@ -30,6 +30,13 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CONNECTION_KEYS = re.compile(r"^(PG[A-Z]+|DBCONNECTDB|DBPSQLFILE|DBPGRESTOREFILE)$")
 ROOT_ONLY = ("scenarios", "check.py", "Makefile", "README.md", "CLAUDE.md", "scenario.json", ".editorconfig", ".gitignore")
 STEP_TIMEOUT = 300
+SCENARIO_KEYS = {"description", "since", "until", "env", "steps", "checks"}
+STEP_KINDS = ("operations", "extractor", "script")  # exactly one per step
+STEP_KEYS = {"name", *STEP_KINDS, "start", "end", "test_filter", "test_verbose", "sql", "sql_file", "to_version",
+             "force", "yes", "env", "since", "until", "expect_exit", "expect_summary", "expect_output",
+             "expect_no_output", "expect_files", "expect_no_files", "expect_file_contains", "expect_json_objects",
+             "known_issue", "checks"}
+CHECK_KEYS = {"name", "sql", "expect", "since", "until", "known_issue"}
 
 GREEN, RED, YELLOW, CYAN, NC = "\033[0;32m", "\033[0;31m", "\033[1;33m", "\033[0;36m", "\033[0m"
 if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
@@ -64,9 +71,33 @@ def clean_os_env() -> dict:
     return env
 
 
-def with_impl(value: str, impl: str) -> str:
-    """{impl} in a step value: the running implementation (py, sh, ps1)"""
-    return value.replace("{impl}", impl)
+def expand_placeholders(value, placeholders: dict):
+    """Every string in a step (keys of mappings too) with {impl}, {debee_root} and {debee_version} filled in"""
+    if isinstance(value, str):
+        for name, replacement in placeholders.items():
+            value = value.replace("{" + name + "}", replacement)
+        return value
+    if isinstance(value, list):
+        return [expand_placeholders(item, placeholders) for item in value]
+    if isinstance(value, dict):
+        return {expand_placeholders(key, placeholders): expand_placeholders(item, placeholders)
+                for key, item in value.items()}
+    return value
+
+
+# --------------------------------------------------------------------------- processes
+
+def run(cmd: list, merge_stderr: bool = False, **kwargs):
+    """(exit code, stdout, stderr) as UTF-8 text; exit code None when the command could not run or timed out"""
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT if merge_stderr else subprocess.PIPE,
+                              stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                              timeout=STEP_TIMEOUT, **kwargs)
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+    except subprocess.TimeoutExpired:
+        return None, "", f"timed out after {STEP_TIMEOUT}s"
+    except OSError as error:
+        return None, "", f"cannot run {cmd[0]}: {error}"
 
 
 # --------------------------------------------------------------------------- implementations
@@ -95,8 +126,8 @@ def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
         # extract-db-objects.py directly (the same for every implementation)
         return [sys.executable, str(debee_dir / EXTRACTOR_FILE)] + step["extractor"]
     if "script" in step:
-        # a Python script or -c code run in the working copy, {debee_root} = the debee repo
-        return [sys.executable] + [a.replace("{debee_root}", str(debee_dir.parent)) for a in step["script"]]
+        # a Python script or -c code run in the working copy
+        return [sys.executable] + step["script"]
     ops = step.get("operations", [])
     if impl == "ps1":
         # -File cannot pass an array to -Operations, so go through -Command
@@ -121,7 +152,6 @@ def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
             parts.append("-Force")
         if step.get("yes", True):
             parts.append("-Yes")
-        parts += [*step.get("extra_args", {}).get("ps1", [])]
         return base + [" ".join(parts) + "; exit $LASTEXITCODE"]
 
     cmd = list(base)
@@ -145,7 +175,6 @@ def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
         cmd.append("--force")
     if step.get("yes", True):
         cmd.append("-y")
-    cmd += step.get("extra_args", {}).get(impl, [])
     return cmd
 
 
@@ -168,6 +197,32 @@ def version_applies(item: dict, version) -> bool:
 
 
 # --------------------------------------------------------------------------- scenario
+
+def spec_problems(spec: dict) -> list:
+    """Unknown keys (typos) and steps that don't say what to run: such a scenario is not run"""
+    problems = [f"unknown scenario key {key!r}" for key in spec if key not in SCENARIO_KEYS]
+    checks = [("check", check) for check in spec.get("checks", [])]
+    for i, step in enumerate(spec.get("steps", []), 1):
+        problems += [f"step {i}: unknown key {key!r}" for key in step if key not in STEP_KEYS]
+        kinds = [kind for kind in STEP_KINDS if kind in step]
+        if len(kinds) != 1:
+            problems.append(f"step {i}: needs exactly one of {', '.join(STEP_KINDS)} (has {', '.join(kinds) or 'none'})")
+        checks += [(f"step {i} check", check) for check in step.get("checks", [])]
+    for label, check in checks:
+        problems += [f"{label}: unknown key {key!r}" for key in check if key not in CHECK_KEYS]
+        problems += [f"{label}: needs {key!r}" for key in ("sql", "expect") if key not in check]
+    return problems
+
+
+def step_title(step: dict) -> str:
+    if step.get("name"):
+        return step["name"]
+    if "extractor" in step:
+        return "extract-db-objects.py " + " ".join(step["extractor"])
+    if "script" in step:
+        return "python " + " ".join(step["script"])
+    return ",".join(step.get("operations", []))
+
 
 class Outcome:
     def __init__(self):
@@ -197,12 +252,12 @@ def run_check(check: dict, impl: str, conn: dict, db: str, outcome: Outcome, ver
         return
     env = {**clean_os_env(), **conn, "PGDATABASE": db}
     psql = conn.get("DBPSQLFILE", "psql")
-    proc = subprocess.run([psql, "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", check["sql"]],
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
-    actual = (proc.stdout or "").strip()
+    code, stdout, stderr = run([psql, "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", check["sql"]], env=env)
+    actual = stdout.strip()
     label = f"check {check.get('name') or check['sql']}"
-    ok = proc.returncode == 0 and actual == str(check["expect"])
-    judge(outcome, ok, label, f"expected {check['expect']!r}, got {actual!r}", check.get("known_issue"), impl)
+    ok = code == 0 and actual == str(check["expect"])
+    detail = f"expected {check['expect']!r}, got {actual!r}" + (f" ({stderr.strip()})" if stderr.strip() else "")
+    judge(outcome, ok, label, detail, check.get("known_issue"), impl)
 
 
 def json_object_key(record: dict) -> str:
@@ -218,12 +273,14 @@ def json_object_problems(workdir: Path, spec: dict) -> list:
     """Compare a db-objects.json report with {"file", "count", "objects": {key: {field: value}}, "absent": [key]}"""
     path = workdir / spec.get("file", "db-objects.json")
     try:
-        records = {json_object_key(r): r for r in json.loads(path.read_text(encoding="utf-8"))}
-    except (OSError, ValueError, KeyError) as error:
+        record_list = json.loads(path.read_text(encoding="utf-8"))
+        keys = [json_object_key(r) for r in record_list]
+    except (OSError, ValueError, KeyError, TypeError) as error:
         return [f"cannot read {path.name}: {error}"]
-    problems = []
-    if "count" in spec and len(records) != spec["count"]:
-        problems.append(f"{path.name}: {len(records)} objects, expected {spec['count']} ({', '.join(sorted(records))})")
+    records = dict(zip(keys, record_list))
+    problems = [f"{path.name}: {key} twice" for key in sorted({key for key in keys if keys.count(key) > 1})]
+    if "count" in spec and len(record_list) != spec["count"]:
+        problems.append(f"{path.name}: {len(record_list)} objects, expected {spec['count']} ({', '.join(sorted(records))})")
     for key, fields in spec.get("objects", {}).items():
         record = records.get(key)
         if record is None:
@@ -248,24 +305,23 @@ def matching_paths(workdir: Path, pattern: str) -> list:
 
 def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, workdir: Path,
              conn: dict, db: str, outcome: Outcome, version, verbose: bool, dry_run: bool):
-    label = f"step {i + 1} {step.get('name') or ','.join(step.get('operations', []))}"
+    label = f"step {i + 1} {step_title(step)}"
     if not version_applies(step, version):
         outcome.add("SKIP", f"{label} (not for this version)")
         return
+    step = expand_placeholders(step, {"impl": impl, "debee_root": str(debee_dir.parent),
+                                      "debee_version": ".".join(map(str, version)) if version else ""})
     cmd = build_command(impl, cmd_base, debee_dir, step)
     if dry_run:
         outcome.add("DRY", f"{label}: {subprocess.list2cmdline(cmd)}")
         return
-    try:
-        proc = subprocess.run(cmd, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+    code, stdout, error = run(cmd, merge_stderr=True, cwd=workdir,
                               env={**clean_os_env(), "NO_COLOR": "1",
-                                   **{k: with_impl(v, impl) for k, v in step.get("env", {}).items()}},
-                              timeout=STEP_TIMEOUT)
-        output, code = ANSI.sub("", proc.stdout or ""), proc.returncode
-    except subprocess.TimeoutExpired:
-        outcome.add("FAIL", f"{label}: timed out after {STEP_TIMEOUT}s")
+                                   **step.get("env", {})})
+    if code is None:
+        outcome.add("FAIL", f"{label}: {error}")
         return
+    output = ANSI.sub("", stdout)
 
     if verbose:
         print(f"{CYAN}--- {impl} {label} (exit {code}) ---{NC}\n{output.rstrip()}")
@@ -283,19 +339,18 @@ def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, wor
         if got != value:
             problems.append(f"{key} {got}, expected {value}")
     for text in step.get("expect_output", []):
-        if with_impl(text, impl) not in output:
-            problems.append(f"output lacks {with_impl(text, impl)!r}")
+        if text not in output:
+            problems.append(f"output lacks {text!r}")
     for text in step.get("expect_no_output", []):
-        if with_impl(text, impl) in output:
-            problems.append(f"output contains {with_impl(text, impl)!r}")
+        if text in output:
+            problems.append(f"output contains {text!r}")
     for file_name in step.get("expect_files", []):
-        if not any(path.is_file() for path in matching_paths(workdir, with_impl(file_name, impl))):
-            problems.append(f"file {with_impl(file_name, impl)} not created")
+        if not any(path.is_file() for path in matching_paths(workdir, file_name)):
+            problems.append(f"file {file_name} not created")
     for file_name in step.get("expect_no_files", []):
-        if matching_paths(workdir, with_impl(file_name, impl)):
-            problems.append(f"{with_impl(file_name, impl)} exists")
+        if matching_paths(workdir, file_name):
+            problems.append(f"{file_name} exists")
     for file_name, text in step.get("expect_file_contains", {}).items():
-        file_name, text = with_impl(file_name, impl), with_impl(text, impl)
         files = [path for path in matching_paths(workdir, file_name) if path.is_file()]
         if not files:
             problems.append(f"file {file_name} not created")
@@ -325,25 +380,25 @@ def embedded_block(path: Path, first_line: str = HELPERS_FIRST_LINE, last_line_p
     return None if end is None else "\n".join(lines[start:end + 1])
 
 
-def first_difference(a: str, b: str) -> str:
+def first_difference(a: str, b: str, a_label: str, b_label: str) -> str:
     la, lb = a.split("\n"), b.split("\n")
     for n in range(max(len(la), len(lb))):
         x = la[n] if n < len(la) else "<missing>"
         y = lb[n] if n < len(lb) else "<missing>"
         if x != y:
-            return f"line {n + 1}: py {x!r} vs {y!r}"
+            return f"line {n + 1}: {a_label} {x!r} vs {b_label} {y!r}"
     return "identical"
 
 
-def llm_output(impl: str, base: list, debee_dir: Path) -> str:
+def llm_output(impl: str, base: list, debee_dir: Path):
+    """(exit code, --llm text with trailing spaces and line endings normalised)"""
     if impl == "ps1":
         cmd = base + [f"& {ps_quote(debee_dir / 'debee.ps1')} -Llm; exit $LASTEXITCODE"]
     else:
         cmd = base + ["--llm"]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                          errors="replace", cwd=ROOT, env={**clean_os_env(), "NO_COLOR": "1"})
-    text = ANSI.sub("", proc.stdout or "").replace("\r\n", "\n")
-    return "\n".join(line.rstrip() for line in text.strip("\n").split("\n"))
+    code, stdout, stderr = run(cmd, merge_stderr=True, cwd=ROOT, env={**clean_os_env(), "NO_COLOR": "1"})
+    text = ANSI.sub("", stdout or stderr).replace("\r\n", "\n")
+    return code, "\n".join(line.rstrip() for line in text.strip("\n").split("\n"))
 
 
 def run_parity(impls: dict, all_impls: dict, debee_dir: Path, outcome: Outcome):
@@ -354,23 +409,27 @@ def run_parity(impls: dict, all_impls: dict, debee_dir: Path, outcome: Outcome):
         if impl == "py" or reference is None:
             continue
         block = embedded_block(debee_dir / SCRIPT_FILES[impl])
-        detail = "helper SQL not found" if block is None else first_difference(reference, block)
+        detail = "helper SQL not found" if block is None else first_difference(reference, block, "debee.py", SCRIPT_FILES[impl])
         judge(outcome, block == reference, f"helper SQL in {SCRIPT_FILES[impl]} equals debee.py", detail, None, impl)
 
     # updateDebee: debee.sh runs the same Python program as debee.py (debee.ps1 has its own)
     updater = embedded_block(debee_dir / SCRIPT_FILES["py"], UPDATER_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
     if updater is not None and "sh" in impls:
         block = embedded_block(debee_dir / SCRIPT_FILES["sh"], UPDATER_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
-        detail = "updater not found" if block is None else first_difference(updater, block)
+        detail = "updater not found" if block is None else first_difference(updater, block, "debee.py", "debee.sh")
         judge(outcome, block == updater, "updater in debee.sh equals debee.py", detail, None, "sh")
 
-    llm_reference = llm_output("py", all_impls["py"], debee_dir)
+    reference_code, llm_reference = llm_output("py", all_impls["py"], debee_dir)
+    if reference_code != 0:
+        outcome.add("FAIL", f"debee.py --llm: exit {reference_code}: {llm_reference[:200]}")
+        return
     for impl, base in impls.items():
         if impl == "py":
             continue
-        text = llm_output(impl, base, debee_dir)
-        judge(outcome, text == llm_reference, f"--llm of {SCRIPT_FILES[impl]} equals debee.py",
-              first_difference(llm_reference, text), None, impl)
+        code, text = llm_output(impl, base, debee_dir)
+        detail = f"exit {code}: {text[:200]}" if code != 0 else first_difference(llm_reference, text, "debee.py", SCRIPT_FILES[impl])
+        judge(outcome, code == 0 and text == llm_reference, f"--llm of {SCRIPT_FILES[impl]} equals debee.py",
+              detail, None, impl)
 
 
 def scenario_dirs() -> dict:
@@ -401,8 +460,7 @@ def prepare_workdir(name: str, src: Path, conn: dict, db: str, debee_dir: Path) 
 
 def drop_database(conn: dict, db: str):
     env = {**clean_os_env(), **conn, "PGDATABASE": conn.get("DBCONNECTDB", "postgres")}
-    subprocess.run([conn.get("DBPSQLFILE", "psql"), "-X", "-w", "-q", "-c", f'drop database if exists "{db}" with (force)'],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    run([conn.get("DBPSQLFILE", "psql"), "-X", "-w", "-q", "-c", f'drop database if exists "{db}" with (force)'], env=env)
 
 
 # --------------------------------------------------------------------------- main
@@ -451,19 +509,18 @@ def main() -> int:
     conn = connection_env()
     versions = {}
     for impl, base in impls.items():
-        proc = subprocess.run(version_cmd(impl, base, debee_dir), stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, cwd=ROOT)
-        versions[impl] = parse_version(proc.stdout)
+        _, stdout, _ = run(version_cmd(impl, base, debee_dir), merge_stderr=True, cwd=ROOT, env=clean_os_env())
+        versions[impl] = parse_version(stdout)
     print(f"debee: {debee_dir}")
     print("versions: " + ", ".join(f"{i} {'.'.join(map(str, v)) if v else '?'}" for i, v in versions.items()))
     server = f"{conn.get('PGHOST', 'localhost')}:{conn.get('PGPORT', '5432')} as {conn.get('PGUSER', '?')}"
     print(f"server: {server}\n", flush=True)
     if not args.dry_run and any(path is not None for path in selected.values()):
         env = {**clean_os_env(), **conn, "PGDATABASE": conn.get("DBCONNECTDB", "postgres")}
-        probe = subprocess.run([conn.get("DBPSQLFILE", "psql"), "-X", "-w", "-A", "-t", "-c", "select 1"],
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
-        if probe.returncode != 0:
-            print(f"{RED}Cannot connect to {server}; set the connection in .debee.env{NC}\n{probe.stdout.strip()}",
+        code, stdout, stderr = run([conn.get("DBPSQLFILE", "psql"), "-X", "-w", "-A", "-t", "-c", "select 1"],
+                                   merge_stderr=True, env=env)
+        if code != 0:
+            print(f"{RED}Cannot connect to {server}; set the connection in .debee.env{NC}\n{(stdout or stderr).strip()}",
                   file=sys.stderr)
             return 2
 
@@ -482,6 +539,13 @@ def main() -> int:
                 totals[status] = totals.get(status, 0) + 1
             continue
         spec = json.loads((src / "scenario.json").read_text(encoding="utf-8"))
+        problems = spec_problems(spec)
+        if problems:
+            print(f"[{RED}FAIL{NC}] {name}: scenario.json")
+            for problem in problems:
+                print(f"    {RED}FAIL {NC} {problem}")
+            totals["FAIL"] = totals.get("FAIL", 0) + len(problems)
+            continue
         db = "debee_check_" + re.sub(r"[^a-z0-9]+", "_", name.lower())
         for impl, base in impls.items():
             version = versions[impl]
