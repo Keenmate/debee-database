@@ -70,6 +70,7 @@ The exit code is 1 when anything `FAIL`s.
 | `runtests-helpers` | 1.2.0 `pg_temp` helpers: every assertion positive and negative, `ctx_*` across files, `skip`, CONTEXT lines not counted |
 | `runtests-failure-modes` | 1.2.0 `SETUP FAILED`, `continue_on_failure: false`, isolation `none` continues, cleanup after a failed setup |
 | `runtests-defaults` | 1.2.0 `tests.json` defaults (isolation, `search_path`, shared setup) for suites and flat files, `inherit_setup`, `helpers: false`, unknown-key warning |
+| `runtests-filter` | 1.3.0 test filter: substring, glob, exact name, comma list, `@groups` (nested, negated), `suite/file`, `!` exclusions; unknown group / cycle / no match exit 1 |
 | `parity` | no database: the embedded helper SQL and the `--llm` text are identical in all three scripts |
 
 ## Adding a scenario

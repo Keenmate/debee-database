@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "isolation": "transaction"
+  },
+  "groups": {
+    "popups": [
+      "test_popup_*"
+    ],
+    "personal": [
+      "test_personal_*"
+    ],
+    "all_but_personal": [
+      "all",
+      "!@personal"
+    ],
+    "popups_and_keys": [
+      "@popups",
+      "api_keys"
+    ],
+    "loop_a": [
+      "@loop_b"
+    ],
+    "loop_b": [
+      "@loop_a"
+    ]
+  }
+}

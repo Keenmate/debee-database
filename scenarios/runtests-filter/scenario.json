@@ -1,0 +1,191 @@
+{
+  "description": "runTests filter: substring, glob, exact name, comma list, @groups (nested, negated), suite/file, !exclusions, unknown group / cycle / no match exit 1.",
+  "since": "1.3.0",
+  "steps": [
+    {
+      "operations": [
+        "recreateDatabase"
+      ]
+    },
+    {
+      "name": "suite/file runs setup, the file and cleanup",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "test_popup_crud/002",
+      "expect_summary": {
+        "PASSED": 1,
+        "FAILED": 0
+      },
+      "expect_output": [
+        "running only 002_update.sql"
+      ],
+      "checks": [
+        {
+          "sql": "select coalesce(string_agg(step, ',' order by id), '') from probe.run_log",
+          "expect": "popup_crud_cleanup"
+        }
+      ]
+    },
+    {
+      "name": "substring",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "popup",
+      "expect_summary": {
+        "PASSED": 3,
+        "FAILED": 0
+      },
+      "expect_output": [
+        "Suites: 2 passed, 0 failed"
+      ]
+    },
+    {
+      "name": "glob",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "test_popup_*",
+      "expect_summary": {
+        "PASSED": 3,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "group",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "@popups",
+      "expect_summary": {
+        "PASSED": 3,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "comma list",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "popup,api_keys",
+      "expect_summary": {
+        "PASSED": 4,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "nested group",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "@popups_and_keys",
+      "expect_summary": {
+        "PASSED": 4,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "substring over-matches",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "personal_document",
+      "expect_summary": {
+        "PASSED": 2,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "exact name wins",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "test_personal_document",
+      "expect_summary": {
+        "PASSED": 1,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "exclusion",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "personal_document,!access",
+      "expect_summary": {
+        "PASSED": 1,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "only exclusions = all minus",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "!personal,!popup",
+      "expect_summary": {
+        "PASSED": 1,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "group with all and a negated group",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "@all_but_personal",
+      "expect_summary": {
+        "PASSED": 4,
+        "FAILED": 0
+      }
+    },
+    {
+      "name": "one term matches nothing",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "popup,nothing_here",
+      "expect_summary": {
+        "PASSED": 3,
+        "FAILED": 0
+      },
+      "expect_output": [
+        "Test filter term matched nothing: nothing_here"
+      ]
+    },
+    {
+      "name": "nothing matches",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "nothing_here",
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "No test items found"
+      ]
+    },
+    {
+      "name": "unknown group",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "@nope",
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "Unknown test group: @nope"
+      ]
+    },
+    {
+      "name": "group cycle",
+      "operations": [
+        "runTests"
+      ],
+      "test_filter": "@loop_a",
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "includes itself"
+      ]
+    }
+  ]
+}
