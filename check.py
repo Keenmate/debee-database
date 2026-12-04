@@ -13,7 +13,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parent
 SCENARIOS_DIR = ROOT / "scenarios"
@@ -37,6 +39,12 @@ STEP_KEYS = {"name", *STEP_KINDS, "start", "end", "test_filter", "test_verbose",
              "expect_no_output", "expect_files", "expect_no_files", "expect_file_contains", "expect_json_objects",
              "known_issue", "checks"}
 CHECK_KEYS = {"name", "sql", "expect", "since", "until", "known_issue"}
+# step key -> debee.sh / debee.py option, debee.ps1 parameter: options with a value, then switches (with their default)
+VALUE_OPTIONS = [("start", "-s", "-UpdateStartNumber"), ("end", "-n", "-UpdateEndNumber"),
+                 ("test_filter", "--test-filter", "-TestFilter"), ("sql", "--sql", "-Sql"),
+                 ("sql_file", "--sql-file", "-SqlFile"), ("to_version", "--to-version", "-ToVersion")]
+SWITCH_OPTIONS = [("test_verbose", "--test-verbose", "-TestVerbose", False), ("force", "--force", "-Force", False),
+                  ("yes", "-y", "-Yes", True)]
 
 GREEN, RED, YELLOW, CYAN, NC = "\033[0;32m", "\033[0;31m", "\033[1;33m", "\033[0;36m", "\033[0m"
 if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
@@ -128,54 +136,19 @@ def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
     if "script" in step:
         # a Python script or -c code run in the working copy
         return [sys.executable] + step["script"]
-    ops = step.get("operations", [])
+    operations = step.get("operations", [])
     if impl == "ps1":
         # -File cannot pass an array to -Operations, so go through -Command
         parts = ["&", ps_quote(debee_dir / "debee.ps1")]
-        if ops:
-            parts += ["-Operations", ",".join(ps_quote(o) for o in ops)]
-        if "start" in step:
-            parts += ["-UpdateStartNumber", str(step["start"])]
-        if "end" in step:
-            parts += ["-UpdateEndNumber", str(step["end"])]
-        if "test_filter" in step:
-            parts += ["-TestFilter", ps_quote(step["test_filter"])]
-        if step.get("test_verbose"):
-            parts.append("-TestVerbose")
-        if "sql" in step:
-            parts += ["-Sql", ps_quote(step["sql"])]
-        if "sql_file" in step:
-            parts += ["-SqlFile", ps_quote(step["sql_file"])]
-        if "to_version" in step:
-            parts += ["-ToVersion", ps_quote(step["to_version"])]
-        if step.get("force"):
-            parts.append("-Force")
-        if step.get("yes", True):
-            parts.append("-Yes")
+        if operations:
+            parts += ["-Operations", ",".join(ps_quote(operation) for operation in operations)]
+        parts += [part for key, _, parameter in VALUE_OPTIONS if key in step for part in (parameter, ps_quote(step[key]))]
+        parts += [parameter for key, _, parameter, default in SWITCH_OPTIONS if step.get(key, default)]
         return base + [" ".join(parts) + "; exit $LASTEXITCODE"]
-
-    cmd = list(base)
-    if ops:
-        cmd += ["-o", ",".join(ops)]
-    if "start" in step:
-        cmd += ["-s", str(step["start"])]
-    if "end" in step:
-        cmd += ["-n", str(step["end"])]
-    if "test_filter" in step:
-        cmd += ["--test-filter", step["test_filter"]]
-    if step.get("test_verbose"):
-        cmd.append("--test-verbose")
-    if "sql" in step:
-        cmd += ["--sql", step["sql"]]
-    if "sql_file" in step:
-        cmd += ["--sql-file", step["sql_file"]]
-    if "to_version" in step:
-        cmd += ["--to-version", step["to_version"]]
-    if step.get("force"):
-        cmd.append("--force")
-    if step.get("yes", True):
-        cmd.append("-y")
-    return cmd
+    command = list(base) + (["-o", ",".join(operations)] if operations else [])
+    command += [part for key, option, _ in VALUE_OPTIONS if key in step for part in (option, str(step[key]))]
+    command += [option for key, option, _, default in SWITCH_OPTIONS if step.get(key, default)]
+    return command
 
 
 def version_cmd(impl: str, base: list, debee_dir: Path) -> list:
@@ -224,6 +197,20 @@ def step_title(step: dict) -> str:
     return ",".join(step.get("operations", []))
 
 
+@dataclass
+class RunContext:
+    """One implementation running one scenario"""
+    impl: str
+    command_base: list
+    debee_dir: Path
+    workdir: Optional[Path]
+    conn: dict
+    db: str
+    version: Optional[tuple]
+    verbose: bool
+    dry_run: bool
+
+
 class Outcome:
     def __init__(self):
         self.lines = []  # (status, text)
@@ -247,17 +234,17 @@ def judge(outcome: Outcome, ok: bool, label: str, detail: str, known: dict, impl
         outcome.add("FAIL", f"{label}: {detail}")
 
 
-def run_check(check: dict, impl: str, conn: dict, db: str, outcome: Outcome, version):
-    if not version_applies(check, version):
+def run_check(check: dict, context: RunContext, outcome: Outcome):
+    if not version_applies(check, context.version):
         return
-    env = {**clean_os_env(), **conn, "PGDATABASE": db}
-    psql = conn.get("DBPSQLFILE", "psql")
+    env = {**clean_os_env(), **context.conn, "PGDATABASE": context.db}
+    psql = context.conn.get("DBPSQLFILE", "psql")
     code, stdout, stderr = run([psql, "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", check["sql"]], env=env)
     actual = stdout.strip()
     label = f"check {check.get('name') or check['sql']}"
     ok = code == 0 and actual == str(check["expect"])
     detail = f"expected {check['expect']!r}, got {actual!r}" + (f" ({stderr.strip()})" if stderr.strip() else "")
-    judge(outcome, ok, label, detail, check.get("known_issue"), impl)
+    judge(outcome, ok, label, detail, check.get("known_issue"), context.impl)
 
 
 def json_object_key(record: dict) -> str:
@@ -303,41 +290,20 @@ def matching_paths(workdir: Path, pattern: str) -> list:
     return [path] if path.exists() else []
 
 
-def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, workdir: Path,
-             conn: dict, db: str, outcome: Outcome, version, verbose: bool, dry_run: bool):
-    label = f"step {i + 1} {step_title(step)}"
-    if not version_applies(step, version):
-        outcome.add("SKIP", f"{label} (not for this version)")
-        return
-    step = expand_placeholders(step, {"impl": impl, "debee_root": str(debee_dir.parent),
-                                      "debee_version": ".".join(map(str, version)) if version else ""})
-    cmd = build_command(impl, cmd_base, debee_dir, step)
-    if dry_run:
-        outcome.add("DRY", f"{label}: {subprocess.list2cmdline(cmd)}")
-        return
-    code, stdout, error = run(cmd, merge_stderr=True, cwd=workdir,
-                              env={**clean_os_env(), "NO_COLOR": "1",
-                                   **step.get("env", {})})
-    if code is None:
-        outcome.add("FAIL", f"{label}: {error}")
-        return
-    output = ANSI.sub("", stdout)
-
-    if verbose:
-        print(f"{CYAN}--- {impl} {label} (exit {code}) ---{NC}\n{output.rstrip()}")
-
+def step_problems(step: dict, exit_code: int, output: str, workdir: Path) -> list:
+    """Every expectation of a step its result doesn't meet"""
     problems = []
     expected_exit = step.get("expect_exit", 0)
     if expected_exit == "nonzero":
-        if code == 0:
+        if exit_code == 0:
             problems.append("exit 0, expected nonzero")
-    elif code != expected_exit:
-        problems.append(f"exit {code}, expected {expected_exit}")
+    elif exit_code != expected_exit:
+        problems.append(f"exit {exit_code}, expected {expected_exit}")
     for key, value in step.get("expect_summary", {}).items():
-        m = re.search(rf"^\s*(?:Error:\s*)?{re.escape(key)}:\s+(\d+)", output, re.MULTILINE)
-        got = int(m.group(1)) if m else None
-        if got != value:
-            problems.append(f"{key} {got}, expected {value}")
+        match = re.search(rf"^\s*(?:Error:\s*)?{re.escape(key)}:\s+(\d+)", output, re.MULTILINE)
+        found = int(match.group(1)) if match else None
+        if found != value:
+            problems.append(f"{key} {found}, expected {value}")
     for text in step.get("expect_output", []):
         if text not in output:
             problems.append(f"output lacks {text!r}")
@@ -358,14 +324,71 @@ def run_step(i: int, step: dict, impl: str, cmd_base: list, debee_dir: Path, wor
             problems.append(f"{file_name} lacks {text!r}")
     if "expect_json_objects" in step:
         problems += json_object_problems(workdir, step["expect_json_objects"])
+    return problems
 
-    if problems and not verbose:
-        tail = "\n".join("      | " + l for l in output.rstrip().splitlines()[-15:])
+
+def run_step(index: int, step: dict, context: RunContext, outcome: Outcome):
+    label = f"step {index + 1} {step_title(step)}"
+    if not version_applies(step, context.version):
+        outcome.add("SKIP", f"{label} (not for this version)")
+        return
+    step = expand_placeholders(step, {"impl": context.impl, "debee_root": str(context.debee_dir.parent),
+                                      "debee_version": ".".join(map(str, context.version)) if context.version else ""})
+    command = build_command(context.impl, context.command_base, context.debee_dir, step)
+    if context.dry_run:
+        outcome.add("DRY", f"{label}: {subprocess.list2cmdline(command)}")
+        return
+    exit_code, stdout, error = run(command, merge_stderr=True, cwd=context.workdir,
+                                   env={**clean_os_env(), "NO_COLOR": "1", **step.get("env", {})})
+    if exit_code is None:
+        outcome.add("FAIL", f"{label}: {error}")
+        return
+    output = ANSI.sub("", stdout)
+    if context.verbose:
+        print(f"{CYAN}--- {context.impl} {label} (exit {exit_code}) ---{NC}\n{output.rstrip()}")
+
+    problems = step_problems(step, exit_code, output, context.workdir)
+    if problems and not context.verbose:
+        tail = "\n".join("      | " + line for line in output.rstrip().splitlines()[-15:])
         problems.append("last output lines:\n" + tail)
-    judge(outcome, not problems, label, "; ".join(problems), step.get("known_issue"), impl)
+    judge(outcome, not problems, label, "; ".join(problems), step.get("known_issue"), context.impl)
 
     for check in step.get("checks", []):
-        run_check(check, impl, conn, db, outcome, version)
+        run_check(check, context, outcome)
+
+
+def run_scenario(name: str, spec: dict, context: RunContext, src: Path, keep: bool) -> Outcome:
+    """All steps and checks of one scenario for one implementation, in a fresh working copy"""
+    outcome = Outcome()
+    if not version_applies(spec, context.version):
+        outcome.add("SKIP", "scenario not for this version")
+        return outcome
+    context.workdir = prepare_workdir(name, src, context.conn, context.db, context.debee_dir)
+    try:
+        for index, step in enumerate(spec.get("steps", [])):
+            step = {**step, "env": {**spec.get("env", {}), **step.get("env", {})}}
+            run_step(index, step, context, outcome)
+        if not context.dry_run:
+            for check in spec.get("checks", []):
+                run_check(check, context, outcome)
+    finally:
+        if keep:
+            outcome.add("INFO", f"working copy kept: {context.workdir}")
+        else:
+            shutil.rmtree(context.workdir, ignore_errors=True)
+    return outcome
+
+
+def report(title: str, outcome: Outcome, verbose: bool, totals: dict):
+    """One block of the console report: the title with ok / FAIL, the lines that need attention"""
+    head = f"{RED}FAIL{NC}" if outcome.count("FAIL") else f"{GREEN}ok{NC}"
+    print(f"[{head}] {title}")
+    for status, text in outcome.lines:
+        color = {"PASS": GREEN, "FAIL": RED, "XFAIL": YELLOW, "XPASS": YELLOW}.get(status, CYAN)
+        if status != "PASS" or verbose:
+            print(f"    {color}{status:5}{NC} {text}")
+    for status, _ in outcome.lines:
+        totals[status] = totals.get(status, 0) + 1
 
 
 # --------------------------------------------------------------------------- parity (no database)
@@ -530,54 +553,20 @@ def main() -> int:
             outcome = Outcome()
             if not args.dry_run:
                 run_parity(impls, all_impls, debee_dir, outcome)
-            failed = outcome.count("FAIL")
-            print(f"[{RED + 'FAIL' + NC if failed else GREEN + 'ok' + NC}] {name}")
-            for status, text in outcome.lines:
-                if status != "PASS" or args.verbose:
-                    print(f"    {status:5} {text}")
-            for status, _ in outcome.lines:
-                totals[status] = totals.get(status, 0) + 1
+            report(name, outcome, args.verbose, totals)
             continue
         spec = json.loads((src / "scenario.json").read_text(encoding="utf-8"))
         problems = spec_problems(spec)
         if problems:
-            print(f"[{RED}FAIL{NC}] {name}: scenario.json")
+            outcome = Outcome()
             for problem in problems:
-                print(f"    {RED}FAIL {NC} {problem}")
-            totals["FAIL"] = totals.get("FAIL", 0) + len(problems)
+                outcome.add("FAIL", problem)
+            report(f"{name}: scenario.json", outcome, args.verbose, totals)
             continue
         db = "debee_check_" + re.sub(r"[^a-z0-9]+", "_", name.lower())
         for impl, base in impls.items():
-            version = versions[impl]
-            outcome = Outcome()
-            if not version_applies(spec, version):
-                outcome.add("SKIP", "scenario not for this version")
-            else:
-                workdir = prepare_workdir(name, src, conn, db, debee_dir)
-                try:
-                    for i, step in enumerate(spec.get("steps", [])):
-                        step = {**step, "env": {**spec.get("env", {}), **step.get("env", {})}}
-                        run_step(i, step, impl, base, debee_dir, workdir, conn, db, outcome, version,
-                                 args.verbose, args.dry_run)
-                    if not args.dry_run:
-                        for check in spec.get("checks", []):
-                            run_check(check, impl, conn, db, outcome, version)
-                finally:
-                    if args.keep:
-                        outcome.add("INFO", f"working copy kept: {workdir}")
-                    else:
-                        shutil.rmtree(workdir, ignore_errors=True)
-
-            failed = outcome.count("FAIL")
-            head = f"{RED}FAIL{NC}" if failed else f"{GREEN}ok{NC}"
-            print(f"[{head}] {name} / {impl}")
-            for status, text in outcome.lines:
-                color = {"PASS": GREEN, "FAIL": RED, "XFAIL": YELLOW, "XPASS": YELLOW}.get(status, CYAN)
-                if status != "PASS" or args.verbose:
-                    print(f"    {color}{status:5}{NC} {text}")
-            for status, _ in outcome.lines:
-                totals[status] = totals.get(status, 0) + 1
-
+            context = RunContext(impl, base, debee_dir, None, conn, db, versions[impl], args.verbose, args.dry_run)
+            report(f"{name} / {impl}", run_scenario(name, spec, context, src, args.keep), args.verbose, totals)
         if args.drop and not args.dry_run:
             drop_database(conn, db)
 
