@@ -1,5 +1,5 @@
 {
-  "description": "extract-db-objects.py: an object's history across renames (ALTER ... RENAME TO / SET SCHEMA, ALTER SCHEMA RENAME; triggers follow their table) and -- debee: directives (continues, continued-by, replaces, replaced-by, ignore).",
+  "description": "extract-db-objects.py: an object's history across renames (ALTER ... RENAME TO / SET SCHEMA, ALTER SCHEMA RENAME; triggers follow their table) and -- debee: directives (continues, continued-by, replaces, replaced-by, ignore); routine arguments as Postgres names them (arrays, timestamp, float, char), OUT arguments of procedures in directives, a directive at the end of a DO body, --diff --to without --from.",
   "since": "1.4.0",
   "steps": [
     {
@@ -12,7 +12,8 @@
       ],
       "expect_output": [
         "Warning: 005_v4.sql:10: unknown directive debee:renamed-from",
-        "Warning: 005_v4.sql:12: debee:continues app.never_was: no such object before this statement"
+        "Warning: 005_v4.sql:12: debee:continues app.never_was: no such object before this statement",
+        "Warning: 006_v5.sql:11: debee:replaces app.typo has no statement after it"
       ],
       "expect_json_objects": {
         "objects": {
@@ -209,6 +210,53 @@
       ],
       "expect_output": [
         "6 changes to 4 objects:"
+      ]
+    },
+    {
+      "name": "array and alias arguments match their DROP",
+      "extractor": [
+        "--list",
+        "app.find_items"
+      ],
+      "expect_output": [
+        "1  v5  CREATE            006_v5.sql:2-2  (integer[], timestamp without time zone)",
+        "*  2  v5  DROP              006_v5.sql:3-3  (integer[], timestamp without time zone)"
+      ]
+    },
+    {
+      "name": "a directive names a procedure with its OUT arguments",
+      "extractor": [
+        "--list",
+        "app.import_items"
+      ],
+      "expect_output": [
+        "continues app.load_items(integer) (v5, 006_v5.sql:6)"
+      ]
+    },
+    {
+      "name": "--diff --to without --from: the previous definition in the line",
+      "extractor": [
+        "--diff",
+        "app.create_personal_document",
+        "--to",
+        "4"
+      ],
+      "expect_output": [
+        "--- app.create_personal_document r2 (v2)",
+        "+++ app.create_personal_document r4 (v3)"
+      ]
+    },
+    {
+      "name": "--diff --to the first revision of a line",
+      "extractor": [
+        "--diff",
+        "app.create_personal_document",
+        "--to",
+        "1"
+      ],
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "Error: r1 is the first revision of app.create_document(text); nothing before it"
       ]
     }
   ]
