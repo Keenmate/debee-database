@@ -1,0 +1,10 @@
+select * from public.start_version_update('1', 'Documents');
+create table app.item(id int);
+create index ix_item_id on app.item(id);
+create function app.item_audit() returns trigger language plpgsql as $$ begin return new; end $$;
+create trigger trg_item_audit before insert on app.item for each row execute function app.item_audit();
+create function app.create_document(_title text) returns int language sql as $$ select 1 $$;
+create function app.get_item(_id int) returns int language sql as $$ select 1 $$;
+create table app.document_tag(id int);
+create table app.document_category(id int);
+select * from public.stop_version_update('1');

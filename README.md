@@ -73,6 +73,7 @@ The exit code is 1 when anything `FAIL`s.
 | `runtests-filter` | 1.3.0 test filter: substring, glob, exact name, comma list, `@groups` (nested, negated), `suite/file`, `!` exclusions; unknown group / cycle / no match exit 1 |
 | `version-table` | 1.4.0 `prepareVersionTable` / `extract-db-objects.py`: statement parser (BOM, comments, function bodies vs `DO` blocks, `search_path`, quoted names, overloads, ad-hoc), all four formats, cache, `--list` / `--show` / `--diff` |
 | `version-markers` | 1.4.0 `start_version_update` / `stop_version_update` as versions: spanning files, components, missing stop; `vX` points for `--show` / `--diff`, `--versions`, `--changes` |
+| `object-links` | 1.4.0 history across renames (`RENAME TO`, `SET SCHEMA`, schema rename, triggers follow their table) and `-- debee:` directives (`continues`, `continued-by`, `replaces`, `replaced-by`, `ignore`) |
 | `parity` | no database: the embedded helper SQL and the `--llm` text are identical in all three scripts |
 
 ## Adding a scenario

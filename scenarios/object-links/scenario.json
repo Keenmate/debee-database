@@ -1,0 +1,215 @@
+{
+  "description": "extract-db-objects.py: an object's history across renames (ALTER ... RENAME TO / SET SCHEMA, ALTER SCHEMA RENAME; triggers follow their table) and -- debee: directives (continues, continued-by, replaces, replaced-by, ignore).",
+  "since": "1.4.0",
+  "steps": [
+    {
+      "name": "prepareVersionTable reports the links",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "expect_files": [
+        "db-objects.json"
+      ],
+      "expect_output": [
+        "Warning: 005_v4.sql:10: unknown directive debee:renamed-from",
+        "Warning: 005_v4.sql:12: debee:continues app.never_was: no such object before this statement"
+      ],
+      "expect_json_objects": {
+        "objects": {
+          "app.create_personal_document function": {
+            "total_updates": 4
+          },
+          "app.product table": {
+            "total_updates": 4
+          }
+        }
+      }
+    },
+    {
+      "name": "continues across drop and create",
+      "extractor": [
+        "--list",
+        "app.create_personal_document"
+      ],
+      "expect_output": [
+        "continues app.create_document(text) (v3, 004_v3.sql:2)",
+        "1  v1  CREATE            002_v1.sql:6-6  (text)  as app.create_document",
+        "3  v3  DROP              004_v3.sql:2-2  (text)  as app.create_document",
+        "*  4  v3  CREATE            004_v3.sql:3-4  (text, uuid)"
+      ]
+    },
+    {
+      "name": "the old name points to the new one",
+      "extractor": [
+        "--list",
+        "app.create_document"
+      ],
+      "expect_output": [
+        "continued as app.create_personal_document (v3, 004_v3.sql:2)"
+      ]
+    },
+    {
+      "name": "diff across the rename",
+      "extractor": [
+        "--diff",
+        "app.create_personal_document",
+        "--from",
+        "v2",
+        "--to",
+        "v3"
+      ],
+      "expect_output": [
+        "--- app.create_personal_document r2 (v2) - 003_v2.sql:2-2",
+        "+++ app.create_personal_document r4 (v3) - 004_v3.sql:3-4"
+      ]
+    },
+    {
+      "name": "default diff: the previous definition, not the drop",
+      "extractor": [
+        "--diff",
+        "app.create_personal_document"
+      ],
+      "expect_output": [
+        "--- app.create_personal_document r2 (v2)"
+      ]
+    },
+    {
+      "name": "a renamed table",
+      "extractor": [
+        "--list",
+        "app.product"
+      ],
+      "expect_output": [
+        "continues app.item (rename, v2, 003_v2.sql:4)",
+        "3  v2  ALTER             003_v2.sql:4-4  as app.item  -> app.product",
+        "*  4  v2  ALTER             003_v2.sql:5-5"
+      ]
+    },
+    {
+      "name": "the table as of now, back to its CREATE under the old name",
+      "extractor": [
+        "--show",
+        "app.product"
+      ],
+      "expect_output": [
+        "-- r1 002_v1.sql:2-2 CREATE (v1)",
+        "alter table app.item rename to product;",
+        "alter table app.product add column sku text;"
+      ]
+    },
+    {
+      "name": "triggers follow their table",
+      "extractor": [
+        "--list",
+        "app.product.trg_item_audit"
+      ],
+      "expect_output": [
+        "continues app.item.trg_item_audit (table rename, v2, 003_v2.sql:4)",
+        "as app.item.trg_item_audit"
+      ]
+    },
+    {
+      "name": "an index stays (same schema)",
+      "extractor": [
+        "--list",
+        "app.ix_item_id"
+      ],
+      "expect_output": [
+        "*  1  v1  CREATE            002_v1.sql:3-3"
+      ],
+      "expect_no_output": [
+        "continued as"
+      ]
+    },
+    {
+      "name": "a new overload continues the old one",
+      "extractor": [
+        "--show",
+        "app.get_item",
+        "--at",
+        "v1"
+      ],
+      "expect_output": [
+        "-- app.get_item r1 (v1)",
+        "select 1"
+      ]
+    },
+    {
+      "name": "replaces links, histories stay apart",
+      "extractor": [
+        "--list",
+        "app.document_label"
+      ],
+      "expect_output": [
+        "replaces app.document_tag (v3, 004_v3.sql:7)",
+        "replaces app.document_category (v3, 004_v3.sql:7)",
+        "1 revision:"
+      ]
+    },
+    {
+      "name": "replaced by, from the old side",
+      "extractor": [
+        "--list",
+        "app.document_tag"
+      ],
+      "expect_output": [
+        "replaced by app.document_label (v3, 004_v3.sql:7)"
+      ]
+    },
+    {
+      "name": "before the replacement existed",
+      "extractor": [
+        "--show",
+        "app.document_label",
+        "--at",
+        "v2"
+      ],
+      "expect_output": [
+        "Error: app.document_label does not exist yet as of v2 (it replaces app.document_tag, app.document_category)"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "name": "a schema rename moves its objects",
+      "extractor": [
+        "--list",
+        "archive.note"
+      ],
+      "expect_output": [
+        "continues legacy.note (schema rename, v4, 005_v4.sql:4)"
+      ]
+    },
+    {
+      "name": "the moved table, back to its CREATE",
+      "extractor": [
+        "--show",
+        "archive.note"
+      ],
+      "expect_output": [
+        "create table legacy.note(id int);",
+        "alter table archive.note add column body text;"
+      ]
+    },
+    {
+      "name": "ignored statements are not tracked",
+      "extractor": [
+        "--list",
+        "app.scratch"
+      ],
+      "expect_output": [
+        "Error: No object named app.scratch"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "name": "changes count each statement once",
+      "extractor": [
+        "--changes",
+        "v2"
+      ],
+      "expect_output": [
+        "6 changes to 4 objects:"
+      ]
+    }
+  ]
+}
