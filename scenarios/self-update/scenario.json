@@ -379,6 +379,22 @@
       }
     },
     {
+      "name": "DEBEEUPDATECHECK unset, no terminal: no check, no request",
+      "since": "1.5.1",
+      "operations": [
+        "prepareVersionTable"
+      ],
+      "expect_no_output": [
+        "is available"
+      ],
+      "expect_no_files": [
+        ".debee/update-check.json"
+      ],
+      "env": {
+        "DEBEEUPDATECHECK": ""
+      }
+    },
+    {
       "name": "the update check reports the latest release",
       "operations": [
         "prepareVersionTable"
