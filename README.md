@@ -75,6 +75,7 @@ The exit code is 1 when anything `FAIL`s.
 | `runtests-known-issue` | 1.6.0 `pg_temp.known_issue`: a failing check is a `KNOWN ISSUE` (own summary line, run passes), a passing one a `FAIL`; in suites, DO blocks and flat files; the `ctx_get` hint for `suite/file` filters |
 | `psql-variables` | 1.6.0 `DBDESTDB`, `DBENVIRONMENT` and `DBPSQLVARS` settings as psql variables in migrations, post-update scripts, `execSql` and tests; passwords, bad names and missing settings skipped with a warning |
 | `default-operations` | 1.6.0 `DBOPERATIONS` runs without `-o`; `-o` wins |
+| `env-values` | 1.7.0 env file values parsed alike: backslashes, `=` in a value, matching quotes, apostrophes, padding, CRLF; they reach psql unchanged |
 | `env-base` | 1.6.0 `DEBEEBASEENV` chains (root first, later wins, empty value clears, local files of bases not read), loop and missing base stop the run; `--print-env` / `--export-env` |
 | `version-table` | 1.4.0 `prepareVersionTable` / `extract-db-objects.py`: statement parser (BOM, comments, function bodies vs `DO` blocks, `search_path`, quoted names, overloads, ad-hoc), all four formats with their content, cache, `--list` / `--show` / `--diff`; 1.5.0 the warnings of every format |
 | `version-table-scripts` | 1.7.0 the extractor indexes the pre/post-update scripts the env file names (any name / folder, run order); unnamed `9N_` files not indexed; a named script in `DBADHOCDIRECTORY` is not also ad-hoc |

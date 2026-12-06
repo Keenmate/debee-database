@@ -1,0 +1,26 @@
+{
+  "description": "Env file values read the same in all three scripts: backslashes (Windows paths), = inside a value, one pair of surrounding quotes removed, apostrophes, padding and CRLF lines; they reach psql unchanged.",
+  "since": "1.7.0",
+  "steps": [
+    {
+      "name": "--export-env shows the parsed values",
+      "operations": [],
+      "export_env": true,
+      "expect_output": [
+        "WINPATH=e:\\Programs\\pg-bin-17\\psql",
+        "URL=https://h/p?a=1&b=2",
+        "QUOTED=two words",
+        "APOS=O'Brien",
+        "SPACED=padded value",
+        "INNER=a \"b\" c",
+        "EMPTY="
+      ],
+      "expect_no_output": ["Skipping invalid line", "unmatched"]
+    },
+    { "operations": ["recreateDatabase"] },
+    { "name": "the values reach psql", "operations": ["execSql"], "sql_file": "read.sql" }
+  ],
+  "checks": [
+    { "sql": "select step from probe.run_log", "expect": "e:\\Programs\\pg-bin-17\\psql|https://h/p?a=1&b=2|two words|O'Brien|padded value" }
+  ]
+}
