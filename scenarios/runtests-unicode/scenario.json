@@ -1,0 +1,31 @@
+{
+  "description": "runTests output with characters outside the console code page (Czech): captured output must not end the run.",
+  "steps": [
+    {
+      "operations": [
+        "recreateDatabase"
+      ]
+    },
+    {
+      "name": "a failure line with Czech characters is printed, the summary follows",
+      "since": "1.5.2",
+      "operations": [
+        "runTests"
+      ],
+      "expect_exit": "nonzero",
+      "expect_summary": {
+        "PASSED": 1,
+        "FAILED": 0,
+        "ERRORS": 1
+      },
+      "expect_output": [
+        "Plain search for \"Vznik_",
+        "Files:  0 passed, 1 failed"
+      ],
+      "expect_no_output": [
+        "Traceback",
+        "UnicodeEncodeError"
+      ]
+    }
+  ]
+}
