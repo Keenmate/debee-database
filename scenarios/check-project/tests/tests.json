@@ -1,0 +1,4 @@
+{
+  "defaults": { "isolation": "transaction" },
+  "groups": { "g": ["test_nothing", "test_suite"] }
+}

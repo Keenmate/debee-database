@@ -1,0 +1,60 @@
+{
+  "description": "checkProject: env files (committed password, committed local file, untracked env file, unknown key, missing script, bad DBOPERATIONS, prod + recreate, start number above the newest migration), migrations that never run and gaps, a stale db-objects.json, tests.json groups and statements that fight transaction isolation; -e narrows to one environment; a production environment is not asked about; --online connects.",
+  "since": "1.7.0",
+  "steps": [
+    { "name": "make the copy a git repository", "script": ["git_setup.py"] },
+    {
+      "name": "the whole project",
+      "operations": ["checkProject"],
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "checkProject: 2 environments, 2 migrations",
+        "ERROR    PGPASSWORD is set in a file git tracks",
+        "ERROR    a local file is committed",
+        "WARNING  neither committed nor ignored by git: commit it",
+        "WARNING  unknown setting DBTYPO",
+        "ERROR    DBPOSTUPDATESCRIPTS names ./global/missing.sql, which does not exist",
+        "ERROR    DBOPERATIONS: unknown operation bogus",
+        "WARNING  DBUPDATESTARTNUMBER=50 is above the newest migration (003)",
+        "WARNING  a production environment with a recreate script",
+        "WARNING  63_bad.sql looks like a migration but is not NNN_*.sql",
+        "WARNING  99_old.sql looks like a migration but is not NNN_*.sql",
+        "NOTE     numbers without a migration: 002",
+        "WARNING  db-objects.json was committed before the newest migration",
+        "WARNING  group g: test_nothing matches no test",
+        "NOTE     in no group (only 'all' runs them): test_flat.sql",
+        "test_suite/001_a.sql:1: set search_path = public; inside transaction isolation",
+        "test_suite/900_cleanup.sql: a cleanup file runs after the rollback",
+        "WARNING  test_suite/notes.txt is not NNN_*.sql",
+        "Summary: 4 errors, 11 warnings, 2 notes"
+      ],
+      "expect_no_output": ["fix.sql looks like", "00_recreate_database.sql looks like", "Traceback"]
+    },
+    {
+      "name": "-e prod: only that environment, no production prompt for a read-only check",
+      "operations": ["checkProject"],
+      "environment": "prod",
+      "yes": false,
+      "expect_exit": "nonzero",
+      "expect_output": ["checkProject: 1 environment, 2 migrations", "ERROR    a local file is committed",
+                        "WARNING  a production environment with a recreate script"],
+      "expect_no_output": ["DBTYPO", "PGPASSWORD is set", "CONFIRMATION REQUIRED", "Type 'yes'"]
+    },
+    { "operations": ["recreateDatabase"] },
+    {
+      "name": "--online connects to the selected (default) environment",
+      "operations": ["checkProject"],
+      "online": true,
+      "expect_exit": "nonzero",
+      "expect_output": ["online: default"],
+      "expect_no_output": ["cannot connect", "Traceback"]
+    },
+    {
+      "name": "--online without checkProject is ignored with a warning",
+      "operations": ["execSql"],
+      "sql": "select 1",
+      "online": true,
+      "expect_output": ["only applies to checkProject, ignored"]
+    }
+  ]
+}

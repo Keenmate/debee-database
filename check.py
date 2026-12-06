@@ -28,6 +28,7 @@ HELPERS_FIRST_LINE = "-- debee test helpers (pg_temp, PostgreSQL 13+)"
 HELPERS_LAST_LINE_PREFIX = "create function pg_temp.ctx_jsonb("
 UPDATER_FIRST_LINE = "# debee updater: updateDebee and the update check (Python 3.7+, standard library only)"
 UPDATER_LAST_LINE_PREFIX = "    sys.exit(main(sys.argv[1:]))"
+CHECK_FIRST_LINE = "# debee checkProject: read-only checks of a debee project (Python 3.7+, standard library only)"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CONNECTION_KEYS = re.compile(r"^(PG[A-Z]+|DBCONNECTDB|DBPSQLFILE|DBPGRESTOREFILE)$")
 ROOT_ONLY = ("scenarios", "check.py", "Makefile", "README.md", "CLAUDE.md", "scenario.json", ".editorconfig", ".gitignore")
@@ -35,7 +36,7 @@ STEP_TIMEOUT = 300
 SCENARIO_KEYS = {"description", "since", "until", "env", "steps", "checks"}
 STEP_KINDS = ("operations", "extractor", "script")  # exactly one per step
 STEP_KEYS = {"name", *STEP_KINDS, "start", "end", "test_filter", "test_verbose", "sql", "sql_file", "to_version",
-             "environment", "print_env", "export_env", "force", "yes", "env", "since", "until", "expect_exit", "expect_summary", "expect_output",
+             "environment", "print_env", "export_env", "online", "force", "yes", "env", "since", "until", "expect_exit", "expect_summary", "expect_output",
              "expect_no_output", "expect_files", "expect_no_files", "expect_file_contains", "expect_json_objects",
              "known_issue", "checks"}
 CHECK_KEYS = {"name", "sql", "expect", "since", "until", "known_issue"}
@@ -45,7 +46,7 @@ VALUE_OPTIONS = [("start", "-s", "-UpdateStartNumber"), ("end", "-n", "-UpdateEn
                  ("sql_file", "--sql-file", "-SqlFile"), ("to_version", "--to-version", "-ToVersion"),
                  ("environment", "-e", "-Environment")]
 SWITCH_OPTIONS = [("test_verbose", "--test-verbose", "-TestVerbose", False), ("force", "--force", "-Force", False),
-                  ("print_env", "--print-env", "-PrintEnv", False), ("export_env", "--export-env", "-ExportEnv", False),
+                  ("print_env", "--print-env", "-PrintEnv", False), ("online", "--online", "-Online", False), ("export_env", "--export-env", "-ExportEnv", False),
                   ("yes", "-y", "-Yes", True)]
 
 GREEN, RED, YELLOW, CYAN, NC = "\033[0;32m", "\033[0;31m", "\033[1;33m", "\033[0;36m", "\033[0m"
@@ -443,6 +444,15 @@ def run_parity(impls: dict, all_impls: dict, debee_dir: Path, outcome: Outcome):
         block = embedded_block(debee_dir / SCRIPT_FILES["sh"], UPDATER_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
         detail = "updater not found" if block is None else first_difference(updater, block, "debee.py", "debee.sh")
         judge(outcome, block == updater, "updater in debee.sh equals debee.py", detail, None, "sh")
+
+    # checkProject: all three run the same Python program (1.7.0+)
+    checker = embedded_block(debee_dir / SCRIPT_FILES["py"], CHECK_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
+    for impl in impls if checker is not None else []:
+        if impl == "py":
+            continue
+        block = embedded_block(debee_dir / SCRIPT_FILES[impl], CHECK_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
+        detail = "checkProject not found" if block is None else first_difference(checker, block, "debee.py", SCRIPT_FILES[impl])
+        judge(outcome, block == checker, f"checkProject in {SCRIPT_FILES[impl]} equals debee.py", detail, None, impl)
 
     reference_code, llm_reference = llm_output("py", all_impls["py"], debee_dir)
     if reference_code != 0:
