@@ -71,6 +71,11 @@ The exit code is 1 when anything `FAIL`s.
 | `runtests-failure-modes` | 1.2.0 `SETUP FAILED`, `continue_on_failure: false`, isolation `none` continues, cleanup after a failed setup |
 | `runtests-defaults` | 1.2.0 `tests.json` defaults (isolation, `search_path`, shared setup) for suites and flat files, `inherit_setup`, `helpers: false`, unknown-key warning |
 | `runtests-filter` | 1.3.0 test filter: substring, glob, exact name, comma list, `@groups` (nested, negated), `suite/file`, `!` exclusions; unknown group / cycle / no match exit 1 |
+| `runtests-unicode` | 1.5.2 a failure message with characters outside the console code page (Czech) is printed, not a crash |
+| `runtests-known-issue` | 1.6.0 `pg_temp.known_issue`: a failing check is a `KNOWN ISSUE` (own summary line, run passes), a passing one a `FAIL`; in suites, DO blocks and flat files; the `ctx_get` hint for `suite/file` filters |
+| `psql-variables` | 1.6.0 `DBDESTDB`, `DBENVIRONMENT` and `DBPSQLVARS` settings as psql variables in migrations, post-update scripts, `execSql` and tests; passwords, bad names and missing settings skipped with a warning |
+| `default-operations` | 1.6.0 `DBOPERATIONS` runs without `-o`; `-o` wins |
+| `env-base` | 1.6.0 `DEBEEBASEENV` chains (root first, later wins, empty value clears, local files of bases not read), loop and missing base stop the run; `--print-env` / `--export-env` |
 | `version-table` | 1.4.0 `prepareVersionTable` / `extract-db-objects.py`: statement parser (BOM, comments, function bodies vs `DO` blocks, `search_path`, quoted names, overloads, ad-hoc), all four formats with their content, cache, `--list` / `--show` / `--diff`; 1.5.0 the warnings of every format |
 | `version-markers` | 1.4.0 `start_version_update` / `stop_version_update` as versions: spanning files, components, missing stop; `vX` points for `--show` / `--diff`, `--versions`, `--changes` |
 | `object-links` | 1.4.0 history across renames (`RENAME TO`, `SET SCHEMA`, schema rename, triggers follow their table) and `-- debee:` directives (`continues`, `continued-by`, `replaces`, `replaced-by`, `ignore`); 1.5.0 argument types as Postgres names them (arrays, `timestamp`, `float`), procedure OUT arguments in directives, a directive at the end of a `DO` body, `--diff --to` alone |
@@ -97,6 +102,7 @@ come from the harness), the files debee should see, and a `scenario.json`:
       "extractor": ["--list", "auth.get_user"],
       "script": ["{debee_root}/.github/scripts/package-release.py", "{debee_version}", "releases", "--latest"],
       "to_version": "1.5.0", "force": true,
+      "environment": "gcp", "print_env": true, "export_env": true,
       "env": { "DBDIFFTOOL": "" },
       "yes": true,
       "since": "1.2.0", "until": "1.1.99",
@@ -130,6 +136,9 @@ come from the harness), the files debee should see, and a `scenario.json`:
 - `script` runs Python with those arguments in the working copy instead of an orchestrator, e.g. to build a
   release folder or change a file between steps.
 - `to_version` / `force` pass `--to-version` / `--force` (`-ToVersion` / `-Force`) for `updateDebee`.
+- `environment` passes `-e` / `-Environment`; `print_env` / `export_env` pass `--print-env` / `--export-env`
+  (`-PrintEnv` / `-ExportEnv`). The harness writes the connection only into `.debee.env`, so a step with
+  `environment` has none unless the scenario's own files give it (fine for `print_env`).
 - Placeholders in any string of a step: `{impl}` = the implementation (`py`, `sh`, `ps1`), so `debee.{impl}`
   is the running script; `{debee_root}` = the debee repo; `{debee_version}` = the version of the script
   under test (`-V`).

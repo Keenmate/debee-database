@@ -1,0 +1,25 @@
+{
+  "description": "psql variables: DBDESTDB, DBENVIRONMENT and the DBPSQLVARS settings reach migrations, post-update scripts, execSql and tests; passwords, bad names and missing settings are skipped with a warning.",
+  "since": "1.6.0",
+  "steps": [
+    { "operations": ["recreateDatabase"] },
+    {
+      "name": "migrations and post-update scripts",
+      "operations": ["updateDatabase", "postUpdateScripts"],
+      "expect_output": [
+        "DBPSQLVARS: MISSING is not set in the environment files, skipped",
+        "DBPSQLVARS: PGPASSWORD not passed, passwords stay out of the psql command line",
+        "DBPSQLVARS: invalid name 'bad-name', skipped"
+      ]
+    },
+    { "name": "execSql with a file", "operations": ["execSql"], "sql_file": "script.sql" },
+    {
+      "name": "tests",
+      "operations": ["runTests"],
+      "expect_summary": { "PASSED": 1, "FAILED": 0 }
+    }
+  ],
+  "checks": [
+    { "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "001 probe_app true [],post probe_app,exec probe_app" }
+  ]
+}

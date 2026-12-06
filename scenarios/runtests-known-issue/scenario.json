@@ -1,0 +1,38 @@
+{
+  "description": "pg_temp.known_issue: a failing check is a KNOWN ISSUE (counted, not a failure); once it passes it is a FAIL. The ctx_get hint for a suite/file filter.",
+  "since": "1.6.0",
+  "steps": [
+    { "operations": ["recreateDatabase"] },
+    {
+      "name": "failing checks are known issues, the run passes",
+      "operations": ["runTests"],
+      "test_filter": "test_known_*",
+      "test_verbose": true,
+      "expect_summary": { "PASSED": 1, "FAILED": 0, "KNOWN ISSUES": 4 },
+      "expect_output": [
+        "KNOWN ISSUE: adds up (BUG-1: math is broken (expected 3, got 2))",
+        "KNOWN ISSUE: a DO block (BUG-2: inside a DO block)",
+        "KNOWN ISSUE: an error is a known issue too (BUG-3: division by zero)",
+        "KNOWN ISSUE: flat file (BUG-4: still false (got false))"
+      ],
+      "expect_no_output": ["ERRORS:", "SKIPPED:"]
+    },
+    {
+      "name": "a known issue that passes fails the run",
+      "operations": ["runTests"],
+      "test_filter": "test_fixed_issue",
+      "expect_exit": "nonzero",
+      "expect_summary": { "PASSED": 0, "FAILED": 1 },
+      "expect_output": ["fixed meanwhile (known issue BUG-5 passes now: remove its pg_temp.known_issue wrapper)"],
+      "expect_no_output": ["KNOWN ISSUES:"]
+    },
+    {
+      "name": "a context key set by a file the suite/file filter skips: the FAIL says so",
+      "operations": ["runTests"],
+      "test_filter": "test_ctx_hint/002",
+      "expect_exit": "nonzero",
+      "expect_summary": { "FAILED": 1 },
+      "expect_output": ["context key \"doc\" is not set (a suite/file filter skips the files that set it?)"]
+    }
+  ]
+}

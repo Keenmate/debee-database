@@ -35,15 +35,17 @@ STEP_TIMEOUT = 300
 SCENARIO_KEYS = {"description", "since", "until", "env", "steps", "checks"}
 STEP_KINDS = ("operations", "extractor", "script")  # exactly one per step
 STEP_KEYS = {"name", *STEP_KINDS, "start", "end", "test_filter", "test_verbose", "sql", "sql_file", "to_version",
-             "force", "yes", "env", "since", "until", "expect_exit", "expect_summary", "expect_output",
+             "environment", "print_env", "export_env", "force", "yes", "env", "since", "until", "expect_exit", "expect_summary", "expect_output",
              "expect_no_output", "expect_files", "expect_no_files", "expect_file_contains", "expect_json_objects",
              "known_issue", "checks"}
 CHECK_KEYS = {"name", "sql", "expect", "since", "until", "known_issue"}
 # step key -> debee.sh / debee.py option, debee.ps1 parameter: options with a value, then switches (with their default)
 VALUE_OPTIONS = [("start", "-s", "-UpdateStartNumber"), ("end", "-n", "-UpdateEndNumber"),
                  ("test_filter", "--test-filter", "-TestFilter"), ("sql", "--sql", "-Sql"),
-                 ("sql_file", "--sql-file", "-SqlFile"), ("to_version", "--to-version", "-ToVersion")]
+                 ("sql_file", "--sql-file", "-SqlFile"), ("to_version", "--to-version", "-ToVersion"),
+                 ("environment", "-e", "-Environment")]
 SWITCH_OPTIONS = [("test_verbose", "--test-verbose", "-TestVerbose", False), ("force", "--force", "-Force", False),
+                  ("print_env", "--print-env", "-PrintEnv", False), ("export_env", "--export-env", "-ExportEnv", False),
                   ("yes", "-y", "-Yes", True)]
 
 GREEN, RED, YELLOW, CYAN, NC = "\033[0;32m", "\033[0;31m", "\033[1;33m", "\033[0;36m", "\033[0m"

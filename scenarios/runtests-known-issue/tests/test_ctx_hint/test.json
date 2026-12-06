@@ -1,0 +1,4 @@
+{
+  "name": "Ctx hint",
+  "isolation": "transaction"
+}

@@ -1,0 +1,18 @@
+{
+  "description": "DBOPERATIONS: the operations a run without -o / -Operations performs; -o still wins.",
+  "since": "1.6.0",
+  "steps": [
+    {
+      "name": "no -o: DBOPERATIONS (recreate + update, no pre-update script)",
+      "operations": [],
+      "expect_output": ["Operations from DBOPERATIONS: recreateDatabase, updateDatabase"],
+      "checks": [{ "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "001" }]
+    },
+    {
+      "name": "-o wins over DBOPERATIONS",
+      "operations": ["preUpdateScripts"],
+      "expect_no_output": ["Operations from DBOPERATIONS"],
+      "checks": [{ "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "001,pre" }]
+    }
+  ]
+}

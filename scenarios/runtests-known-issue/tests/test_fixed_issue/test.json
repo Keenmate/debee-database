@@ -1,0 +1,4 @@
+{
+  "name": "Fixed issue",
+  "isolation": "transaction"
+}

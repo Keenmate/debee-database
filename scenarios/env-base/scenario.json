@@ -1,0 +1,51 @@
+{
+  "description": "DEBEEBASEENV: env files build on each other (any depth, root first), only the chosen environment's local file is read; a loop or missing base stops the run; --print-env / --export-env.",
+  "since": "1.6.0",
+  "steps": [
+    {
+      "name": "debee.env builds on debee.common.env (DBRECREATESCRIPT comes from there)",
+      "operations": ["recreateDatabase", "updateDatabase"],
+      "checks": [{ "sql": "select string_agg(step, ',' order by id) from probe.run_log", "expect": "001" }]
+    },
+    {
+      "name": "--print-env: the chain, root first; later files win; an empty value clears; local files of the bases are not read",
+      "operations": [],
+      "environment": "gcp",
+      "print_env": true,
+      "expect_output": [
+        "Environment files: debee.common.env -> debee.env -> debee.test.env -> debee.gcp.env -> .debee.gcp.env",
+        "APPNAME=gcp-local  (.debee.gcp.env)",
+        "COMMON=1  (debee.common.env)",
+        "DBBACKUPFILE=  (debee.test.env)",
+        "GCPONLY=1  (debee.gcp.env)",
+        "PGPASSWORD=********  (.debee.gcp.env)",
+        "ROOTONLY=yes  (debee.env)"
+      ],
+      "expect_no_output": ["TESTLOCAL", "secret123", "Loading environment", "Processing:"]
+    },
+    {
+      "name": "--export-env: KEY=value lines, passwords included, nothing else",
+      "operations": [],
+      "environment": "gcp",
+      "export_env": true,
+      "expect_output": ["APPNAME=gcp-local", "PGPASSWORD=secret123", "DBBACKUPFILE="],
+      "expect_no_output": ["Environment files:", "(debee.env)", "TESTLOCAL", "Loading environment"]
+    },
+    {
+      "name": "a loop stops the run",
+      "operations": ["updateDatabase"],
+      "environment": "loop-a",
+      "expect_exit": "nonzero",
+      "expect_output": ["DEBEEBASEENV loop: debee.loop-a.env -> debee.loop-b.env -> debee.loop-a.env"],
+      "expect_no_output": ["Processing:"]
+    },
+    {
+      "name": "a missing base stops the run",
+      "operations": ["updateDatabase"],
+      "environment": "orphan",
+      "expect_exit": "nonzero",
+      "expect_output": ["DEBEEBASEENV in debee.orphan.env: debee.missing.env not found"],
+      "expect_no_output": ["Processing:"]
+    }
+  ]
+}
