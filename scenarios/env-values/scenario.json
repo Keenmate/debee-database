@@ -1,5 +1,5 @@
 {
-  "description": "Env file values read the same in all three scripts: backslashes (Windows paths), = inside a value, one pair of surrounding quotes removed, apostrophes, padding and CRLF lines; they reach psql unchanged.",
+  "description": "Env file values read the same in all three scripts: backslashes (Windows paths), = inside a value, one pair of surrounding quotes removed, apostrophes, padding, CRLF lines and non-ASCII (written as UTF-8 also when redirected); they reach psql unchanged.",
   "since": "1.7.0",
   "steps": [
     {
@@ -13,14 +13,31 @@
         "APOS=O'Brien",
         "SPACED=padded value",
         "INNER=a \"b\" c",
-        "EMPTY="
+        "EMPTY=",
+        "CZ=Žluťoučký kůň"
       ],
-      "expect_no_output": ["Skipping invalid line", "unmatched"]
+      "expect_no_output": [
+        "Skipping invalid line",
+        "unmatched"
+      ]
     },
-    { "operations": ["recreateDatabase"] },
-    { "name": "the values reach psql", "operations": ["execSql"], "sql_file": "read.sql" }
+    {
+      "operations": [
+        "recreateDatabase"
+      ]
+    },
+    {
+      "name": "the values reach psql",
+      "operations": [
+        "execSql"
+      ],
+      "sql_file": "read.sql"
+    }
   ],
   "checks": [
-    { "sql": "select step from probe.run_log", "expect": "e:\\Programs\\pg-bin-17\\psql|https://h/p?a=1&b=2|two words|O'Brien|padded value" }
+    {
+      "sql": "select step from probe.run_log",
+      "expect": "e:\\Programs\\pg-bin-17\\psql|https://h/p?a=1&b=2|two words|O'Brien|padded value"
+    }
   ]
 }
