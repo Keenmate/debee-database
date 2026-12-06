@@ -1,0 +1,32 @@
+{
+  "description": "The extractor indexes the pre- and post-update scripts the env file names (any name, any folder) in run order; 9N_*.sql files then only when they are named; a named script inside DBADHOCDIRECTORY is not also ad-hoc.",
+  "since": "1.7.0",
+  "steps": [
+    {
+      "name": "pre-update script first, then the migration, then the post-update script",
+      "extractor": ["--list", "app.pre_fn"],
+      "expect_output": [
+        "app.pre_fn (function), 3 revisions:",
+        "1  CREATE_OR_REPLACE global/pre.sql:1-1",
+        "2  CREATE            001_schema.sql:2-2",
+        "3  CREATE_OR_REPLACE global/fix_permissions.sql:1-1"
+      ]
+    },
+    {
+      "name": "a post-update script with any name is indexed",
+      "extractor": ["--list", "app.load_translations"],
+      "expect_output": ["CREATE_OR_REPLACE global/translations.sql:1-1"],
+      "expect_no_output": ["(ad-hoc)"]
+    },
+    {
+      "name": "the rest of DBADHOCDIRECTORY stays ad-hoc",
+      "extractor": ["--list", "app.adhoc_fn"],
+      "expect_output": ["global/hotfix.sql:1-1  (ad-hoc)"]
+    },
+    {
+      "name": "a 9N_ file the env file does not name is not indexed",
+      "extractor": ["--list", "app.unlisted"],
+      "expect_exit": "nonzero"
+    }
+  ]
+}
