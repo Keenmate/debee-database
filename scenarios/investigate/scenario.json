@@ -1,5 +1,5 @@
 {
-  "description": "investigate: every step in its own read-only transaction, a failing step doesn't stop the others, explain / repeat / metric / mask / rows, params and psql variables; writes steps only with --allow-writes (then production asks); run folder with report.md, run.json, CSV, plan and a zip; resilience: separators / footers in data, SQLSTATE, \\q, other output, \\prompt, capped notices, a failing repeat; stop rules (required, on-error stop, preamble); read-only escapes and unterminated quotes rejected; UTF-8 whatever PGCLIENTENCODING says.",
+  "description": "investigate: every step in its own read-only transaction, a failing step doesn't stop the others, explain / repeat / metric / mask / rows, params and psql variables; writes steps only with --allow-writes (then production asks); run folder with report.md, run.json, CSV, plan and a zip; resilience: separators / footers in data, SQLSTATE, \\q, other output, \\prompt, capped notices, a failing repeat; stop rules (required, on-error stop, preamble); read-only escapes and unterminated quotes rejected; UTF-8 whatever PGCLIENTENCODING says; loops: foreach over a query and over a parameter list, per-row files and metrics, required per row.",
   "since": "1.8.0",
   "steps": [
     { "operations": ["recreateDatabase", "updateDatabase"] },
@@ -140,6 +140,27 @@
       "name": "the encoding run's file",
       "script": ["verify.py", "encoding"],
       "expect_output": ["verify encoding: ok"]
+    },
+    {
+      "name": "a loop: the steps run once per row of the loop query, a required step skips the rest of its row",
+      "operations": ["investigate"],
+      "investigation": "investigations/loops.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["foreach group: 3 rows (n 0, 1, 2)", "count [n=1]", "skipped required step not-for-1 [n=1] failed", "foreach n: 2 rows (n 4, 5)", "Summary: 11 ok, 1 failed, 1 skipped"],
+      "expect_no_output": ["Traceback", "Stopped:"]
+    },
+    {
+      "name": "the loop run's files",
+      "script": ["verify.py", "loops"],
+      "expect_output": ["verify loops: ok"]
+    },
+    {
+      "name": "a loop without its end runs nothing",
+      "operations": ["investigate"],
+      "investigation": "investigations/loop-no-end.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["investigations/loop-no-end.sql:1: foreach without -- debee:end"],
+      "expect_no_output": ["Summary:"]
     }
   ]
 }

@@ -1,11 +1,12 @@
-"""Checks the newest run of an investigation: python verify.py read-only|writes (items.sql), resilience, encoding"""
+"""Checks the newest run of an investigation: python verify.py read-only|writes (items.sql), resilience, encoding,
+loops"""
 import csv
 import json
 import sys
 from pathlib import Path
 
 mode = sys.argv[1]
-stem = {"resilience": "resilience", "encoding": "encoding"}.get(mode, "items")
+stem = {"resilience": "resilience", "encoding": "encoding", "loops": "loops"}.get(mode, "items")
 runs = sorted(p for p in Path("investigations/runs/" + stem).iterdir() if p.is_dir())
 folder = runs[-1]
 run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
@@ -31,6 +32,26 @@ def finish():
 if mode == "encoding":
     expect(rows("01_czech.csv") == [["who", "same", "literal_same"], ["Žluťoučký", "t", "t"]],
            "czech %r" % rows("01_czech.csv"))
+    finish()
+
+if mode == "loops":
+    group, listed = run["loops"]
+    expect(group["labels"] == ["0", "1", "2"] and group["columns"] == ["n", "email"], "loop rows %r" % group)
+    expect(listed["source"] == ":groups" and listed["labels"] == ["4", "5"], "listed loop %r" % listed)
+    loop_rows = rows("foreach_group.csv")
+    expect(loop_rows[0] == ["n", "email"] and all(row[1].startswith("#") for row in loop_rows[1:]),
+           "loop csv %r" % loop_rows)
+    expect(rows("02_count.1.csv") == [["items"], ["43"]], "count for n=1")
+    expect(run["metrics"].get("count.items{n=0}") == 42 and run["metrics"].get("listed.items{n=5}") == 43,
+           "metrics %r" % {key: value for key, value in run["metrics"].items() if "items" in key})
+    # the row's email reaches the SQL unmasked and is masked again in the result: the same hash
+    expect(rows("04_uses-the-row.2.csv")[1][0] == loop_rows[3][1], "masked loop value")
+    skipped = [step for step in run["steps"] if step["status"] == "skipped"]
+    expect(len(skipped) == 1 and skipped[0]["label"] == "1"
+           and skipped[0]["error"] == "required step not-for-1 [n=1] failed", "skipped %r" % skipped)
+    report = (folder / "report.md").read_text(encoding="utf-8")
+    expect("## foreach group (line 8)" in report and "| n | email | status | time | rows | items | result |" in report
+           and "## 2. count [n=1]" in report, "report")
     finish()
 
 if mode == "resilience":
