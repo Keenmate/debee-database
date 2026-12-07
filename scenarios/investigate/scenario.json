@@ -1,0 +1,78 @@
+{
+  "description": "investigate: every step in its own read-only transaction, a failing step doesn't stop the others, explain / repeat / metric / mask / rows, params and psql variables; writes steps only with --allow-writes (then production asks); run folder with report.md, run.json, CSV, plan and a zip.",
+  "since": "1.8.0",
+  "steps": [
+    { "operations": ["recreateDatabase", "updateDatabase"] },
+    {
+      "name": "read-only run of DBINVESTIGATIONS",
+      "operations": ["investigate"],
+      "params": ["who=tester"],
+      "expect_exit": "nonzero",
+      "expect_output": [
+        "investigate: Item lookups (investigations/items.sql), 9 steps",
+        "cannot execute INSERT in a read-only transaction",
+        "skipped writes: runs only with --allow-writes",
+        "Summary: 5 ok, 2 failed, 2 skipped",
+        "report.md"
+      ],
+      "expect_no_output": ["Traceback"]
+    },
+    { "name": "the read-only run's files", "script": ["verify.py", "read-only"], "expect_output": ["verify read-only: ok"] },
+    {
+      "name": "the writes steps ran",
+      "operations": ["investigate"],
+      "params": ["who=tester"],
+      "allow_writes": true,
+      "expect_exit": "nonzero",
+      "expect_output": ["Summary: 7 ok, 2 failed, 0 skipped", "DELETE 3"],
+      "checks": [{ "sql": "select count(*) from probe.scratch", "expect": "0" }]
+    },
+    { "name": "the writes run's files", "script": ["verify.py", "writes"], "expect_output": ["verify writes: ok"] },
+    { "name": "a production copy of the connection", "script": ["-c", "import shutil; shutil.copy('.debee.env', '.debee.prod.env')"] },
+    {
+      "name": "production: no prompt for a read-only investigation",
+      "operations": ["investigate"],
+      "environment": "prod",
+      "yes": false,
+      "investigation": "investigations/items.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["Summary: 5 ok, 2 failed, 2 skipped"],
+      "expect_no_output": ["CONFIRMATION REQUIRED"]
+    },
+    {
+      "name": "production with --allow-writes asks",
+      "operations": ["investigate"],
+      "environment": "prod",
+      "yes": false,
+      "allow_writes": true,
+      "expect_exit": "nonzero",
+      "expect_output": ["CONFIRMATION REQUIRED"],
+      "expect_no_output": ["Summary:"]
+    },
+    {
+      "name": "a file with a mistake runs nothing",
+      "operations": ["investigate"],
+      "investigation": "investigations/bad.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["investigations/bad.sql:1: explain or explain=plan, not explain=verbose"],
+      "expect_no_output": ["Summary:"]
+    },
+    {
+      "name": "an undeclared --param and options without investigate",
+      "operations": ["execSql"],
+      "sql": "select 1",
+      "investigation": "investigations/items.sql",
+      "params": ["x=1"],
+      "allow_writes": true,
+      "expect_output": ["only applies to investigate, ignored"]
+    },
+    {
+      "name": "an undeclared --param",
+      "operations": ["investigate"],
+      "investigation": "investigations/items.sql;",
+      "params": ["who=tester", "nobody=1"],
+      "expect_exit": "nonzero",
+      "expect_output": ["--param nobody: no file declares it", "Summary: 5 ok, 2 failed, 2 skipped"]
+    }
+  ]
+}

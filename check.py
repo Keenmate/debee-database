@@ -29,6 +29,8 @@ HELPERS_LAST_LINE_PREFIX = "create function pg_temp.ctx_jsonb("
 UPDATER_FIRST_LINE = "# debee updater: updateDebee and the update check (Python 3.7+, standard library only)"
 UPDATER_LAST_LINE_PREFIX = "    sys.exit(main(sys.argv[1:]))"
 CHECK_FIRST_LINE = "# debee checkProject: read-only checks of a debee project (Python 3.7+, standard library only)"
+INVESTIGATE_FIRST_LINE = ("# debee investigate: runs the steps of investigation files and stores the results "
+                          "(Python 3.7+, standard library only)")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CONNECTION_KEYS = re.compile(r"^(PG[A-Z]+|DBCONNECTDB|DBPSQLFILE|DBPGRESTOREFILE)$")
 ROOT_ONLY = ("scenarios", "check.py", "Makefile", "README.md", "CLAUDE.md", "scenario.json", ".editorconfig", ".gitignore")
@@ -36,7 +38,7 @@ STEP_TIMEOUT = 300
 SCENARIO_KEYS = {"description", "since", "until", "env", "steps", "checks"}
 STEP_KINDS = ("operations", "extractor", "script")  # exactly one per step
 STEP_KEYS = {"name", *STEP_KINDS, "start", "end", "test_filter", "test_verbose", "sql", "sql_file", "to_version",
-             "environment", "print_env", "export_env", "online", "force", "yes", "env", "since", "until", "expect_exit", "expect_summary", "expect_output",
+             "environment", "print_env", "export_env", "online", "investigation", "params", "allow_writes", "force", "yes", "env", "since", "until", "expect_exit", "expect_summary", "expect_output",
              "expect_no_output", "expect_files", "expect_no_files", "expect_file_contains", "expect_json_objects",
              "known_issue", "checks"}
 CHECK_KEYS = {"name", "sql", "expect", "since", "until", "known_issue"}
@@ -44,9 +46,10 @@ CHECK_KEYS = {"name", "sql", "expect", "since", "until", "known_issue"}
 VALUE_OPTIONS = [("start", "-s", "-UpdateStartNumber"), ("end", "-n", "-UpdateEndNumber"),
                  ("test_filter", "--test-filter", "-TestFilter"), ("sql", "--sql", "-Sql"),
                  ("sql_file", "--sql-file", "-SqlFile"), ("to_version", "--to-version", "-ToVersion"),
-                 ("environment", "-e", "-Environment")]
+                 ("environment", "-e", "-Environment"), ("investigation", "--investigation", "-Investigation")]
 SWITCH_OPTIONS = [("test_verbose", "--test-verbose", "-TestVerbose", False), ("force", "--force", "-Force", False),
                   ("print_env", "--print-env", "-PrintEnv", False), ("online", "--online", "-Online", False), ("export_env", "--export-env", "-ExportEnv", False),
+                  ("allow_writes", "--allow-writes", "-AllowWrites", False),
                   ("yes", "-y", "-Yes", True)]
 
 GREEN, RED, YELLOW, CYAN, NC = "\033[0;32m", "\033[0;31m", "\033[1;33m", "\033[0;36m", "\033[0m"
@@ -147,10 +150,13 @@ def build_command(impl: str, base: list, debee_dir: Path, step: dict) -> list:
             parts += ["-Operations", ",".join(ps_quote(operation) for operation in operations)]
         parts += [part for key, _, parameter in VALUE_OPTIONS if key in step for part in (parameter, ps_quote(step[key]))]
         parts += [parameter for key, _, parameter, default in SWITCH_OPTIONS if step.get(key, default)]
+        if step.get("params"):
+            parts += ["-Param", ",".join(ps_quote(param) for param in step["params"])]
         return base + [" ".join(parts) + "; exit $LASTEXITCODE"]
     command = list(base) + (["-o", ",".join(operations)] if operations else [])
     command += [part for key, option, _ in VALUE_OPTIONS if key in step for part in (option, str(step[key]))]
     command += [option for key, option, _, default in SWITCH_OPTIONS if step.get(key, default)]
+    command += [part for param in step.get("params", []) for part in ("--param", param)]
     return command
 
 
@@ -453,6 +459,15 @@ def run_parity(impls: dict, all_impls: dict, debee_dir: Path, outcome: Outcome):
         block = embedded_block(debee_dir / SCRIPT_FILES[impl], CHECK_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
         detail = "checkProject not found" if block is None else first_difference(checker, block, "debee.py", SCRIPT_FILES[impl])
         judge(outcome, block == checker, f"checkProject in {SCRIPT_FILES[impl]} equals debee.py", detail, None, impl)
+
+    # investigate: all three run the same Python program (1.8.0+)
+    investigator = embedded_block(debee_dir / SCRIPT_FILES["py"], INVESTIGATE_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
+    for impl in impls if investigator is not None else []:
+        if impl == "py":
+            continue
+        block = embedded_block(debee_dir / SCRIPT_FILES[impl], INVESTIGATE_FIRST_LINE, UPDATER_LAST_LINE_PREFIX)
+        detail = "investigate not found" if block is None else first_difference(investigator, block, "debee.py", SCRIPT_FILES[impl])
+        judge(outcome, block == investigator, f"investigate in {SCRIPT_FILES[impl]} equals debee.py", detail, None, impl)
 
     reference_code, llm_reference = llm_output("py", all_impls["py"], debee_dir)
     if reference_code != 0:
