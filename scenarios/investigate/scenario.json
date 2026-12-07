@@ -1,5 +1,5 @@
 {
-  "description": "investigate: every step in its own read-only transaction, a failing step doesn't stop the others, explain / repeat / metric / mask / rows, params and psql variables; writes steps only with --allow-writes (then production asks); run folder with report.md, run.json, CSV, plan and a zip.",
+  "description": "investigate: every step in its own read-only transaction, a failing step doesn't stop the others, explain / repeat / metric / mask / rows, params and psql variables; writes steps only with --allow-writes (then production asks); run folder with report.md, run.json, CSV, plan and a zip; resilience: separators / footers in data, SQLSTATE, \\q, other output, \\prompt, capped notices, a failing repeat; stop rules (required, on-error stop, preamble); read-only escapes and unterminated quotes rejected; UTF-8 whatever PGCLIENTENCODING says.",
   "since": "1.8.0",
   "steps": [
     { "operations": ["recreateDatabase", "updateDatabase"] },
@@ -73,6 +73,73 @@
       "params": ["who=tester", "nobody=1"],
       "expect_exit": "nonzero",
       "expect_output": ["--param nobody: no file declares it", "Summary: 5 ok, 2 failed, 2 skipped"]
+    },
+    {
+      "name": "resilience: every kind of failure is recorded and the run goes on",
+      "operations": ["investigate"],
+      "investigation": "investigations/resilience.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["SQLSTATE 22012", "SQLSTATE XX999", "the step stopped before its end", "run 2 of 3", "Summary: 5 ok, 5 failed, 0 skipped"],
+      "expect_no_output": ["Traceback", "Stopped:"]
+    },
+    {
+      "name": "the resilience run's files",
+      "script": ["verify.py", "resilience"],
+      "expect_output": ["verify resilience: ok"]
+    },
+    {
+      "name": "a required step that fails stops the run",
+      "operations": ["investigate"],
+      "investigation": "investigations/stop-required.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["Stopped: required step setup failed", "Summary: 1 ok, 1 failed, 1 skipped"]
+    },
+    {
+      "name": "on-error stop",
+      "operations": ["investigate"],
+      "investigation": "investigations/stop-on-error.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["Stopped: step a failed (on-error stop)", "Summary: 0 ok, 1 failed, 1 skipped"]
+    },
+    {
+      "name": "a failing preamble stops the run",
+      "operations": ["investigate"],
+      "investigation": "investigations/stop-preamble.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["Stopped: the SQL before the first step failed (line 1) in step a", "Summary: 0 ok, 1 failed, 1 skipped"]
+    },
+    {
+      "name": "a step that leaves the read-only transaction is rejected",
+      "operations": ["investigate"],
+      "investigation": "investigations/escape.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["investigations/escape.sql:3: step sneaky: commit ends the read-only transaction"],
+      "expect_no_output": ["Summary:"],
+      "checks": [{"sql": "select count(*) from probe.scratch", "expect": "0"}]
+    },
+    {
+      "name": "an unterminated quote is rejected",
+      "operations": ["investigate"],
+      "investigation": "investigations/unterminated.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["investigations/unterminated.sql:2: step a: unterminated quoted string '"],
+      "expect_no_output": ["Summary:"]
+    },
+    {
+      "name": "a WIN1250 client encoding in the env file",
+      "script": ["-c", "import shutil; shutil.copy('.debee.env', '.debee.w1250.env')"]
+    },
+    {
+      "name": "the steps run in UTF-8 whatever PGCLIENTENCODING says",
+      "operations": ["investigate"],
+      "environment": "w1250",
+      "investigation": "investigations/encoding.sql",
+      "expect_output": ["Summary: 1 ok, 0 failed, 0 skipped"]
+    },
+    {
+      "name": "the encoding run's file",
+      "script": ["verify.py", "encoding"],
+      "expect_output": ["verify encoding: ok"]
     }
   ]
 }

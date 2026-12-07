@@ -1,10 +1,12 @@
-"""Checks the newest run of investigations/items.sql: python verify.py read-only|writes"""
+"""Checks the newest run of an investigation: python verify.py read-only|writes (items.sql), resilience, encoding"""
+import csv
 import json
 import sys
 from pathlib import Path
 
 mode = sys.argv[1]
-runs = sorted(p for p in Path("investigations/runs/items").iterdir() if p.is_dir())
+stem = {"resilience": "resilience", "encoding": "encoding"}.get(mode, "items")
+runs = sorted(p for p in Path("investigations/runs/" + stem).iterdir() if p.is_dir())
 folder = runs[-1]
 run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
 steps = {step["name"]: step for step in run["steps"]}
@@ -15,6 +17,46 @@ def expect(condition, text):
     if not condition:
         problems.append(text)
 
+
+def rows(name):
+    with open(str(folder / name), encoding="utf-8", newline="") as stream:
+        return list(csv.reader(stream))
+
+
+def finish():
+    print("verify %s: %s" % (mode, "ok" if not problems else "; ".join(problems)))
+    sys.exit(1 if problems else 0)
+
+
+if mode == "encoding":
+    expect(rows("01_czech.csv") == [["who", "same", "literal_same"], ["Žluťoučký", "t", "t"]],
+           "czech %r" % rows("01_czech.csv"))
+    finish()
+
+if mode == "resilience":
+    separators = rows("01_separators-in-data.csv")
+    expect(separators[0] == ["tricky", "stx", "nothing", "email"] and len(separators[1]) == 4
+           and separators[1][:3] == ["a\x1fb", "\x02", ""] and separators[1][3].startswith("#"),
+           "separators %r" % separators)
+    expect(rows("02_footer-lookalike.csv") == [["x"], ["(1 row)"], ["(2 rows)"], ["last"]],
+           "footer %r" % rows("02_footer-lookalike.csv"))
+    expect(steps["division"]["sqlstate"] == "22012" and steps["division"]["exit_code"] == 3, "division")
+    expect(steps["custom-error"]["sqlstate"] == "XX999" and "custom failure" in steps["custom-error"]["error"], "custom")
+    expect(steps["quits"]["status"] == "error" and "stopped before its end" in steps["quits"]["error"], "quits")
+    other = steps["other-output"]
+    expect(other["status"] == "ok" and other["output"] == ["hello", "7"] and (folder / "06_other-output.out.txt").is_file(),
+           "other output %r" % other.get("output"))
+    expect(steps["prompt"]["status"] == "error", "prompt")
+    notices = steps["notices"]
+    expect(len(notices["messages"]) == 200 and notices["messages_dropped"] == 100, "notices")
+    second = steps["second-run-fails"]
+    expect(second["status"] == "error" and second["failed_run"] == 2 and second["runs_ms"] and len(second["runs_ms"]) == 1,
+           "second run %r" % {key: second.get(key) for key in ("status", "failed_run", "runs_ms")})
+    expect(steps["still-running"]["status"] == "ok", "still running")
+    report = (folder / "report.md").read_text(encoding="utf-8")
+    expect("SQLSTATE 22012" in report and "Messages (the first 200 of 300)" in report and "Other output" in report,
+           "report")
+    finish()
 
 expect(Path(str(folder) + ".zip").is_file(), "no zip next to the folder")
 expect(run["investigation"]["title"] == "Item lookups", "title")
@@ -43,5 +85,4 @@ if mode == "read-only":
 else:
     expect(steps["cleanup"]["status"] == "ok" and steps["cleanup"]["tags"] == ["DELETE 3"], "cleanup %r" % steps["cleanup"])
     expect(steps["vacuum"]["status"] == "ok", "vacuum %r" % steps["vacuum"].get("error"))
-print("verify %s: %s" % (mode, "ok" if not problems else "; ".join(problems)))
-sys.exit(1 if problems else 0)
+finish()
