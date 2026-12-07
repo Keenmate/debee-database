@@ -198,6 +198,33 @@
       "name": "the edges run's files",
       "script": ["verify.py", "edges"],
       "expect_output": ["verify edges: ok"]
+    },
+    {
+      "name": "checks: expectations graded ok / warn / bad / missing, steps set up line by line; a bad check alone keeps the run ok",
+      "operations": ["investigate"],
+      "investigation": "investigations/checks.sql",
+      "expect_output": ["bad n_sum 903 (bad>900)", "missing nothing_here - (bad=0)", "warn rows 2 (warn>0)", "warn items 43 (warn>42 bad>50)", "Checks: 4 ok, 2 warn, 1 bad, 1 missing", "Summary: 5 ok, 0 failed, 0 skipped"],
+      "expect_no_output": ["Traceback"]
+    },
+    {
+      "name": "the checks run's files",
+      "script": ["verify.py", "checks"],
+      "expect_output": ["verify checks: ok"]
+    },
+    {
+      "name": "on-bad fail: a bad check fails the run",
+      "operations": ["investigate"],
+      "investigation": "investigations/checks-fail.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["Checks: 0 ok, 1 bad (on-bad fail)", "Summary: 1 ok, 0 failed, 0 skipped"]
+    },
+    {
+      "name": "a threshold with spaces is rejected",
+      "operations": ["investigate"],
+      "investigation": "investigations/checks-spaces.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["investigations/checks-spaces.sql:2: expect rows: 'warn' is not a threshold"],
+      "expect_no_output": ["Summary:"]
     }
   ]
 }
