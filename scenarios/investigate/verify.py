@@ -1,12 +1,12 @@
 """Checks the newest run of an investigation: python verify.py read-only|writes (items.sql), resilience, encoding,
-loops"""
+loops, edges"""
 import csv
 import json
 import sys
 from pathlib import Path
 
 mode = sys.argv[1]
-stem = {"resilience": "resilience", "encoding": "encoding", "loops": "loops"}.get(mode, "items")
+stem = {"resilience": "resilience", "encoding": "encoding", "loops": "loops", "edges": "edges"}.get(mode, "items")
 runs = sorted(p for p in Path("investigations/runs/" + stem).iterdir() if p.is_dir())
 folder = runs[-1]
 run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
@@ -37,7 +37,7 @@ if mode == "encoding":
 if mode == "loops":
     group, listed = run["loops"]
     expect(group["labels"] == ["0", "1", "2"] and group["columns"] == ["n", "email"], "loop rows %r" % group)
-    expect(listed["source"] == ":groups" and listed["labels"] == ["4", "5"], "listed loop %r" % listed)
+    expect(listed["source"] == "param" and listed["param"] == "groups" and listed["labels"] == ["4", "5"], "listed loop %r" % listed)
     loop_rows = rows("foreach_group.csv")
     expect(loop_rows[0] == ["n", "email"] and all(row[1].startswith("#") for row in loop_rows[1:]),
            "loop csv %r" % loop_rows)
@@ -52,6 +52,20 @@ if mode == "loops":
     report = (folder / "report.md").read_text(encoding="utf-8")
     expect("## foreach group (line 8)" in report and "| n | email | status | time | rows | items | result |" in report
            and "## 2. count [n=1]" in report, "report")
+    finish()
+
+if mode == "edges":
+    expect(run["run"]["status"] == "failed" and run["run"]["stopped"] == "required step needs-writes was skipped",
+           "status %r" % {key: run["run"][key] for key in ("status", "stopped")})
+    # a line break in a loop value reaches the step as it is (not as a second line of the psql file)
+    expect(rows("01_echo-note.Acme_Corp.csv") == [["note", "len"], ["first\nsecond", "12"]],
+           "line break %r" % rows("01_echo-note.Acme_Corp.csv"))
+    expect(rows("01_echo-note.Acme_Corp-2.csv") == [["note", "len"], ["x", "1"]], "the second Acme_Corp file")
+    emails = run["run"]["params"]["emails"].split(", ")
+    expect(len(emails) == 2 and all(item.startswith("#") for item in emails), "params %r" % run["run"]["params"])
+    expect(run["loops"][1]["labels"] == emails, "loop labels %r" % run["loops"][1]["labels"])
+    for name in ("run.json", "report.md"):
+        expect("@example.com" not in (folder / name).read_text(encoding="utf-8"), "an address in " + name)
     finish()
 
 if mode == "resilience":

@@ -161,6 +161,43 @@
       "expect_exit": "nonzero",
       "expect_output": ["investigations/loop-no-end.sql:1: foreach without -- debee:end"],
       "expect_no_output": ["Summary:"]
+    },
+    {
+      "name": "a step that runs a shell command is rejected",
+      "operations": ["investigate"],
+      "investigation": "investigations/shell.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["investigations/shell.sql:2: step a: \\! runs a shell command"],
+      "expect_no_output": ["Summary:", "from-the-shell"]
+    },
+    {
+      "name": "a mistyped directive is rejected",
+      "operations": ["investigate"],
+      "investigation": "investigations/typo.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["investigations/typo.sql:4: '-- debee: step b' is not a directive"],
+      "expect_no_output": ["Summary:"]
+    },
+    {
+      "name": "a file that isn't UTF-8 is rejected",
+      "operations": ["investigate"],
+      "investigation": "investigations/cp1250.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["investigations/cp1250.sql:2: not UTF-8"],
+      "expect_no_output": ["Summary:", "Traceback"]
+    },
+    {
+      "name": "edges: a line break in a loop value, labels that make the same file name, masked parameters, a skipped required step",
+      "operations": ["investigate"],
+      "investigation": "investigations/edges.sql",
+      "expect_exit": "nonzero",
+      "expect_output": ["Stopped: required step needs-writes was skipped", "Summary: 4 ok, 0 failed, 2 skipped"],
+      "expect_no_output": ["Traceback", "@example.com"]
+    },
+    {
+      "name": "the edges run's files",
+      "script": ["verify.py", "edges"],
+      "expect_output": ["verify edges: ok"]
     }
   ]
 }
